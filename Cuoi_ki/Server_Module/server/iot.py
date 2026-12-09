@@ -54,9 +54,31 @@ class IoTManager:
         self._last_led_command_at = 0.0
         self._led_brightness = int(cfg.get("light_control", {}).get("default_brightness", 50))
         self._light_control_lock = threading.Lock()
+        self._buttons_lock = threading.Lock()
+        self._button_cursor = time.time_ns()
+        self._kiosk_buttons: deque[tuple[int, float, ButtonEvent]] = deque(maxlen=128)
         self._camera_status_lock = threading.Lock()
         self._camera_status: dict[str, dict] = {}
         self._camera_status_by_command: dict[tuple[str, str], dict] = {}
+
+    def kiosk_inputs(self, device_id: str, after: int | None) -> dict:
+        with self._buttons_lock:
+            cutoff = time.monotonic() - 3
+            return {
+                "cursor": str(self._button_cursor),
+                "actions": [
+                    event.action
+                    for cursor, received, event in self._kiosk_buttons
+                    if after is not None and cursor > after and received >= cutoff
+                    and event.device_id == device_id
+                ],
+            }
+
+    def publish_review_gesture(self, device_id: str, action: str) -> None:
+        event = ButtonEvent(device_id=device_id, action=action, timestamp=time.time())
+        with self._buttons_lock:
+            self._button_cursor += 1
+            self._kiosk_buttons.append((self._button_cursor, time.monotonic(), event))
 
     @property
     def connected(self) -> bool:
@@ -102,7 +124,9 @@ class IoTManager:
         if not self.connected:
             raise RuntimeError("MQTT broker is not connected")
         command_id = command_id or uuid.uuid4().hex
-        payload = {"command_id": command_id, "session_id": session_id}
+        ttl = max(1, int(cfg.get("capture_sequence", {}).get("shot_timeout_sec", 60)))
+        payload = {"command_id": command_id, "session_id": session_id,
+                   "issued_at": time.time(), "expires_at": time.time() + ttl}
         if photo_id is not None:
             payload["photo_id"] = photo_id
         info = self._client.publish(
@@ -188,6 +212,14 @@ class IoTManager:
                 event = ButtonEvent.model_validate(payload)
                 if event.device_id != device_id:
                     raise ValueError("Device ID does not match MQTT topic")
+                if event.action in {"next", "previous", "select", "back"}:
+                    if message.retain or not event.event_id:
+                        return
+                    with self._buttons_lock:
+                        if any(prior.event_id == event.event_id for _, _, prior in self._kiosk_buttons):
+                            return
+                        self._button_cursor += 1
+                        self._kiosk_buttons.append((self._button_cursor, time.monotonic(), event))
                 logger.info("Button event from %s: %s", event.device_id, event.action)
             elif len(parts) == 4 and parts[2:] == ["camera", "status"]:
                 command_id = payload.get("command_id")

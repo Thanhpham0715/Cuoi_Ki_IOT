@@ -25,7 +25,7 @@
     a { color: #67e8f9; text-decoration: none; }
     a:hover { text-decoration: underline; }
     .toolbar, .card { border: 1px solid #25304a; background: rgba(15, 23, 42, .84); border-radius: 17px; box-shadow: 0 16px 40px rgba(0, 0, 0, .16); }
-    .toolbar { padding: 16px; display: grid; grid-template-columns: minmax(140px, .7fr) minmax(200px, 1fr) auto auto; gap: 12px; align-items: end; margin-bottom: 18px; }
+    .toolbar { padding: 16px; display: grid; grid-template-columns: minmax(140px, .7fr) auto auto; gap: 12px; align-items: end; margin-bottom: 18px; }
     label { display: block; color: #9aa8c3; font-size: 12px; margin-bottom: 7px; }
     input[type="text"], input[type="password"] { width: 100%; color: #e2e8f0; border: 1px solid #34415d; background: #0b1326; border-radius: 10px; padding: 10px 12px; outline: none; }
     select { width: 100%; color: #e2e8f0; border: 1px solid #34415d; background: #0b1326; border-radius: 10px; padding: 10px 12px; outline: none; }
@@ -134,21 +134,17 @@
       <div class="brand">
         <div class="brand-mark">PB</div>
         <div>
-          <h1>Photobooth Admin</h1>
+          <h1>Kỹ thuật &amp; debug</h1>
           <div class="subtitle">Giám sát AI và điều khiển Raspberry Pi</div>
         </div>
       </div>
-      <a href="/docs" target="_blank" rel="noreferrer">API docs ↗</a>
+      <nav><a href="/admin">Quản lý phiên</a> · <a href="/docs" target="_blank" rel="noreferrer">API docs ↗</a></nav>
     </header>
 
     <section class="toolbar">
       <div>
         <label for="deviceId">Device ID</label>
         <input id="deviceId" type="text" value="pi01" autocomplete="off">
-      </div>
-      <div>
-        <label for="token">API token (nếu đã cấu hình)</label>
-        <input id="token" type="password" placeholder="Để trống nếu không dùng token" autocomplete="off">
       </div>
       <button id="connectButton">Kết nối</button>
       <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Chưa kết nối</span></div>
@@ -294,7 +290,6 @@
       <div id="reviewActions" class="review-actions" hidden>
         <div id="reviewMessage" class="review-message"></div>
         <div id="reviewButtons" class="button-row">
-          <button id="retakeButton" class="secondary">Chụp lại cả bộ (tối đa 1 lần)</button>
           <button id="continueReviewButton">Chốt bộ ảnh và tiếp tục</button>
         </div>
       </div>
@@ -302,7 +297,7 @@
         <div class="layout-header">
           <div>
             <h2>Chọn khung, ảnh và hiệu ứng</h2>
-            <div class="muted" style="margin-top:6px">Chọn khung 4 ô, xếp 4 ảnh theo thứ tự, rồi tùy chỉnh riêng filter và sticker cho từng ô.</div>
+            <div class="muted" style="margin-top:6px">Chọn đủ ảnh theo số ô của khung rồi tùy chỉnh filter và sticker cho từng ô.</div>
           </div>
         </div>
         <div class="layout-frame-row">
@@ -340,7 +335,7 @@
     <section class="card guide-card">
       <h2>Hướng dẫn sử dụng</h2>
       <div class="guide-grid">
-        <div class="guide-item"><strong>1 · Bật hệ thống</strong>Khởi động Server, MQTT broker và chạy <code>python -m pi.main</code> trên Pi. Nhập Device ID, thường là <code>pi01</code>, rồi bấm Kết nối.</div>
+        <div class="guide-item"><strong>1 · Bật hệ thống</strong>Khởi động Server, MQTT broker và client đã triển khai trên Raspberry Pi. Nhập Device ID, thường là <code>pi01</code>, rồi bấm Kết nối.</div>
         <div class="guide-item"><strong>2 · Bật điều khiển tay</strong>Đưa một bàn tay rõ vào khung hình và giữ lòng bàn tay mở vài nhịp đến khi trạng thái chuyển sang “Sẵn sàng”.</div>
         <div class="guide-item"><strong>3 · Điều khiển bằng gesture</strong>👍 giữ ngón cái để chụp sau đếm ngược; ✌ chuyển filter kế; ☝ chuyển filter trước; nắm tay hủy đếm ngược. Pinch bằng ngón cái–trỏ để zoom.</div>
       </div>
@@ -795,8 +790,6 @@
       const pending = review.status === "pending";
       const retakeInProgress = review.status === "retake_started";
       $("reviewButtons").hidden = !pending;
-      $("retakeButton").disabled =
-        !pending || review.retake_used || reviewRequesting;
       $("continueReviewButton").disabled = !pending || reviewRequesting;
 
       if (pending) {
@@ -804,20 +797,17 @@
           0,
           Math.ceil(Number(review.decision_deadline) - Date.now() / 1000),
         );
-        const retakeText = review.retake_used
-          ? "Bạn đã sử dụng lượt chụp lại."
-          : "Bạn còn tối đa một lượt chụp lại.";
         $("reviewMessage").textContent =
-          `${retakeText} Tự động chốt bộ ảnh sau ${remaining} giây nếu không chọn.`;
+          `Tự động chốt bộ ảnh sau ${remaining} giây nếu không chọn.`;
       } else if (retakeInProgress) {
         $("reviewMessage").textContent =
           "Đang chụp lại bộ ảnh. Sau khi hoàn tất, bạn sẽ có thời gian xem trước và chốt bộ ảnh.";
       } else if (review.status === "timed_out") {
         $("reviewMessage").textContent =
-          "Đã hết thời gian và tự động chốt bộ ảnh. Hãy chọn 4 ảnh, khung và hiệu ứng bên dưới.";
+          "Đã hết thời gian và tự động chốt bộ ảnh. Hãy chọn khung, ảnh và hiệu ứng bên dưới.";
       } else {
         $("reviewMessage").textContent =
-          "Đã chốt bộ ảnh. Hãy chọn 4 ảnh, khung và hiệu ứng bên dưới.";
+          "Đã chốt bộ ảnh. Hãy chọn khung, ảnh và hiệu ứng bên dưới.";
       }
     }
 
@@ -871,8 +861,8 @@
       const rawPhotos = photos
         .filter((photo) => photo.is_raw && photo.capture_batch_id === review.batch_id)
         .sort((first, second) => first.sequence_number - second.sequence_number);
-      if (rawPhotos.length < 4) {
-        $("layoutMessage").textContent = "Cần ít nhất 4 ảnh gốc trong bộ đã chốt để chọn khung.";
+      if (!rawPhotos.length) {
+        $("layoutMessage").textContent = "Chưa có ảnh gốc trong bộ đã chốt.";
         $("savePhotoLayoutButton").disabled = true;
         return;
       }
@@ -883,7 +873,7 @@
       $("savePhotoLayoutButton").disabled = false;
       $("layoutMessage").textContent = "Ảnh sẽ được crop vừa từng ô; bản gốc vẫn được giữ nguyên.";
 
-      const templates = data.frame_templates || [];
+      const templates = (data.frame_templates || []).filter(template => template.slots.length <= rawPhotos.length);
       const frameSelect = $("layoutFrameSelect");
       frameSelect.replaceChildren();
       for (const template of templates) {
@@ -901,16 +891,35 @@
         return;
       }
       frameSelect.value = selectedFrame.frame_id;
-      frameSelect.onchange = () => loadFrameTemplatePreview(frameSelect.value);
+      frameSelect.onchange = () => {
+        const frame = templates.find(template => template.frame_id === frameSelect.value);
+        if (!frame) return;
+        const prior = Array.from($("photoLayoutSlots").querySelectorAll(".layout-slot"), slot => ({
+          photo_id: slot.querySelector(".layout-photo").value,
+          effect_id: slot.querySelector(".layout-effect").value,
+          face_overlay_id: slot.querySelector(".layout-overlay").value,
+        }));
+        renderLayoutSlots(data, rawPhotos, frame.slots.length, prior);
+        $("photoLayoutPreview").hidden = true;
+        loadFrameTemplatePreview(frame.frame_id);
+      };
       loadFrameTemplatePreview(selectedFrame.frame_id);
+      renderLayoutSlots(data, rawPhotos, selectedFrame.slots.length, saved?.slots || []);
+      $("photoLayoutPreview").hidden = true;
+      if (saved) {
+        $("layoutMessage").textContent = "Đã lưu bố cục trước đó; đang tải ảnh xem trước.";
+        refreshPhotoLayoutPreview(session.session_id);
+      }
+    }
 
+    function renderLayoutSlots(data, rawPhotos, slotCount, prior) {
       const slotContainer = $("photoLayoutSlots");
       slotContainer.replaceChildren();
       const effects = data.effects || [];
       const overlays = data.face_overlays || [];
-      const firstFour = rawPhotos.slice(0, 4);
-      for (let index = 0; index < 4; index += 1) {
-        const savedSlot = saved?.slots?.[index];
+      const available = new Set(rawPhotos.map(photo => photo.photo_id));
+      for (let index = 0; index < slotCount; index += 1) {
+        const savedSlot = prior[index];
         const card = document.createElement("article");
         card.className = "layout-slot";
         const heading = document.createElement("h3");
@@ -927,9 +936,8 @@
             ),
           );
         }
-        photoSelect.value = rawPhotos.some(
-          (photo) => photo.photo_id === savedSlot?.photo_id,
-        ) ? savedSlot.photo_id : firstFour[index].photo_id;
+        photoSelect.value = available.has(savedSlot?.photo_id) ? savedSlot.photo_id : available.values().next().value;
+        available.delete(photoSelect.value);
 
         const effectLabel = document.createElement("label");
         effectLabel.textContent = "Filter màu";
@@ -970,11 +978,6 @@
           overlaySelect,
         );
         slotContainer.appendChild(card);
-      }
-      $("photoLayoutPreview").hidden = true;
-      if (saved) {
-        $("layoutMessage").textContent = "Đã lưu bố cục trước đó; đang tải ảnh xem trước.";
-        refreshPhotoLayoutPreview(session.session_id);
       }
     }
 
@@ -1168,12 +1171,13 @@
     }
 
     $("connectButton").addEventListener("click", async () => {
-      token = $("token").value.trim();
+      token = "";
       deviceId = $("deviceId").value.trim() || "pi01";
       if (pollTimer) clearInterval(pollTimer);
       await refresh();
       pollTimer = setInterval(refresh, 200);
     });
+
 
     $("brightness").addEventListener("input", (event) => {
       $("brightnessValue").textContent = `${event.target.value}%`;
@@ -1239,24 +1243,6 @@
       }
     });
 
-    $("retakeButton").addEventListener("click", async () => {
-      if (!currentSession || !currentReview || reviewRequesting) return;
-      reviewRequesting = true;
-      $("retakeButton").disabled = true;
-      try {
-        await api(
-          `/api/v1/sessions/${encodeURIComponent(currentSession.session_id)}/capture-sequence/retake`,
-          { method: "POST" },
-        );
-        $("reviewMessage").textContent = "Đã bắt đầu lượt chụp lại.";
-      } catch (error) {
-        $("reviewMessage").textContent = `Không bắt đầu được: ${error.message}`;
-      } finally {
-        reviewRequesting = false;
-        await refresh();
-      }
-    });
-
     $("continueReviewButton").addEventListener("click", async () => {
       if (!currentSession || !currentReview || reviewRequesting) return;
       reviewRequesting = true;
@@ -1285,8 +1271,8 @@
           face_overlay_id: slot.querySelector(".layout-overlay").value || null,
         })),
       };
-      if (new Set(payload.slots.map((slot) => slot.photo_id)).size !== 4) {
-        $("layoutMessage").textContent = "Hãy chọn 4 ảnh khác nhau cho 4 ô.";
+      if (new Set(payload.slots.map((slot) => slot.photo_id)).size !== slots.length) {
+        $("layoutMessage").textContent = "Hãy chọn ảnh khác nhau cho từng ô.";
         return;
       }
 
@@ -1338,6 +1324,8 @@
       }
     });
 
+    const selectedDevice = new URLSearchParams(location.search).get("device_id");
+    if (selectedDevice) $("deviceId").value = selectedDevice;
     window.addEventListener("resize", () => drawHandOverlay(latestGestureResult));
   </script>
 </body>

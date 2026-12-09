@@ -1,0 +1,39 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+    compatible = "brcm,bcm2711";
+
+    fragment@0 {
+        target = <&gpio>;
+        __overlay__ {
+            photobooth_spi4_pins: photobooth-spi4-pins {
+                /* GPIO6 ALT3 is SPI4 MOSI. GPIO7 belongs to the LCD. */
+                brcm,pins = <6>;
+                brcm,function = <7>;
+                brcm,pull = <1>;
+            };
+        };
+    };
+
+    fragment@1 {
+        target = <&spi4>;
+        __overlay__ {
+            #address-cells = <1>;
+            #size-cells = <0>;
+            status = "okay";
+            pinctrl-names = "default";
+            pinctrl-0 = <&photobooth_spi4_pins>;
+            num-cs = <1>;
+            /* An empty list prevents the bcm2835 driver from claiming a legacy GPIO CS. */
+            cs-gpios;
+
+            photobooth-ring@0 {
+                compatible = "rohm,dh2228fv";
+                reg = <0>;
+                spi-max-frequency = <7200000>;
+                photobooth,mosi-only;
+            };
+        };
+    };
+};

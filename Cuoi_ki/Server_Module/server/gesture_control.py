@@ -201,6 +201,8 @@ class GestureControl:
         effect_id: str,
         effect_ids: list[str],
         now: float | None = None,
+        *,
+        allow_zoom: bool = True,
     ) -> dict:
         now = time.monotonic() if now is None else now
         if session_id != self.session_id:
@@ -220,7 +222,7 @@ class GestureControl:
 
         zoom_active = False
         if (
-            self.active
+            allow_zoom and self.active
             and self.state == "ready"
             and _zoom_pose(landmarks, self.zoom_pose_count >= 3)
         ):

@@ -35,6 +35,29 @@ Thumbs.db
 # Jupyter
 .ipynb_checkpoints/
 
+# Local data, credentials, and generated files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+/AI/photos/
+/Cuoi_ki/Server_Module/data/
+/ThanhToan_Ref/payments.db
+/ThanhToan_Ref/ngrok-webhook.yml
+/report/output/
+/report_thamkhao/
+/photobooth-mobile/.claude/
+/AGENTS.md
+/photobooth-mobile/AGENTS.md
+/repomix-output*.md
+/Cuoi_ki/repomix-output*.md
+/Cuoi_Ki_IOT.zip
+/Cuoi_Ki_IOT_Huong_dan_cai_dat_va_ban_giao_AI.docx
+/debug.log
+/session.md
+/bash.txt
+
 # Python testing and cache
 .pytest_cache/
 .mypy_cache/

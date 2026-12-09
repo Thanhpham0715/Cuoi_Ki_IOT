@@ -24,7 +24,7 @@ Edit `config/config.yaml`:
 
 ## Install and run
 
-From inside `Server_Module`:
+Use Python 3.12 with the Server dependencies. From inside `Server_Module`:
 
 ```bash
 python -m venv .venv
@@ -34,10 +34,102 @@ python -m pip install -e ".[server]"
 python -m server.main
 ```
 
+On Windows, if using the environment prepared for this workspace:
+
+```powershell
+.\.venv\ai\Scripts\python.exe -m server.main
+```
+
 Start the MQTT broker before the Server. The API health check is
 `http://127.0.0.1:8000/health`; interactive API documentation is available at
 `http://127.0.0.1:8000/docs`. The admin dashboard is available at
 `http://127.0.0.1:8000/admin`.
+
+## Guest booking and payment
+
+### SePay through `ThanhToan_Ref`
+
+Prices in `config/config.yaml` seed the initial catalog. Change active package prices in Admin Studio.
+The main server creates one order per booking in the separate payment backend, displays its VietQR,
+and enables capture only after that backend reports the order paid.
+
+Run the payment backend from the workspace root:
+
+```powershell
+python -m uvicorn thanh_toan:app --app-dir ThanhToan_Ref --host 127.0.0.1 --port 4001
+```
+
+Keep `SEPAY_API_KEY`, the receiving account, and a separate random `PHOTOBOOTH_PAYMENT_SERVICE_KEY`
+in `ThanhToan_Ref/.env`. Pass that same service key to the main server process. For the Windows
+workspace layout, run these commands inside `Cuoi_ki/Server_Module`:
+
+```powershell
+$paymentKey = Get-Content ..\..\ThanhToan_Ref\.env | Where-Object { $_ -match '^PHOTOBOOTH_PAYMENT_SERVICE_KEY=' } | Select-Object -First 1
+$env:PHOTOBOOTH_PAYMENT_SERVICE_KEY = ($paymentKey -split '=', 2)[1].Trim()
+.\.venv\ai\Scripts\python.exe -m server.main
+```
+
+Copy `ThanhToan_Ref/ngrok-webhook.example.yml` to `ThanhToan_Ref/ngrok-webhook.yml`,
+then replace the API key and domain placeholders. Keep the ngrok tunnel pointing
+to port `4001` with the local `ThanhToan_Ref/ngrok-webhook.yml`; that credential
+file is ignored by Git.
+Configure SePay with incoming transfers, JSON, and API Key authentication on
+`POST /api/payments/sepay-webhook`. Create a fresh guest booking after changing payment modes.
+
+### PayOS checkout
+
+`payment.mode: payos` uses real bank payments. Configure **only on Server**:
+
+| Environment variable | Value |
+| --- | --- |
+| `PAYOS_CLIENT_ID` | Client ID of the merchant payment channel |
+| `PAYOS_API_KEY` | API key of the same channel |
+| `PAYOS_CHECKSUM_KEY` | Webhook checksum key of the same channel |
+| `PAYOS_RETURN_URL` | Public HTTPS URL for `/payment-return` |
+| `PHOTOBOOTH_PRICE_BASIC`, `PHOTOBOOTH_PRICE_PLUS`, `PHOTOBOOTH_PRICE_PREMIUM` | Chosen integer retail prices in VND |
+
+Packages with price zero stay unavailable with PayOS. Edit frames, filters and
+stickers in Admin Studio. The selected entitlements and price are stored
+with the order, so changes to the catalog affect future orders only.
+
+In the merchant dashboard set the webhook to
+`https://<your-host>/api/v1/payments/payos/webhook`. Publish only that route
+and `/payment-return` through the HTTPS proxy. Keep the local kiosk and Admin
+on the LAN. Server verifies webhook signatures and checks the merchant
+payment API independently. It also polls pending orders to recover missed
+webhooks. The browser return page cannot approve a payment.
+
+Use `payment.mode: simulated` for a local demo with automatic confirmation.
+Rebuild the guest web bundle with `npm run build:web` after updating the app.
+Payments marked as received after the booking closed require manual
+reconciliation in the merchant dashboard. Refunds are handled there.
+
+The Server can create a guest booking for a kiosk device, issue a one-time QR
+redeem code, and exchange it for a scoped guest access token. By default the
+QR opens `/guest` on the same Server. Run `npm run build:web` once in
+`photobooth-mobile` so the Server can serve the resulting files. Open the
+kiosk from the Server LAN address or set `server.client_host` for localhost.
+Use `guest.public_api_base_url` and `guest.web_fallback_base_url` when public API
+or web hosting addresses differ. Allow a separately hosted web origin under
+`server.cors_allowed_origins`. QR code and guest token TTLs are configurable
+under `guest`. Result retention defaults to 60 seconds.
+
+The static token authenticates device requests when configured. Admin uses a
+separate account session. Create the first owner with `python -m server.studio_api`
+from this module, then sign in at `/admin`. Open `/admin/operations` for bookings
+and `/admin/debug` for the camera, gestures, LED and technical controls.
+Open `/kiosk?device_id=pi01` on the Raspberry Pi display. The Pi README documents
+full screen controls, GPIO wiring, and QR fallback setup.
+
+The phone and kiosk can select a published package and create an order.
+Payment confirmation unlocks one capture sequence once the Pi and MQTT are
+ready. The package sets a count between two and eight photos. Guests can review
+their photos, edit filters and stickers, and select a frame. The selected photos
+must fill its slots. `POST .../render` creates the final photobook JPEG. Guest
+downloads expire after `guest.result_retention_sec` (60 seconds by default); a
+background cleanup removes the guest image files and revokes the token. The
+kiosk API also exposes state, QR rotation, and idempotent next/previous/select/
+back button commands for the Pi UI.
 
 The dashboard displays live hand gestures and Server/MQTT state, overlays hand
 landmarks, and can send LED and capture commands to the active Pi session. It
@@ -54,7 +146,6 @@ stream is configured in `Raspberry_Pi/config/config.yaml` (480x360 at 12 FPS by
 default); Pi logs report both AI inference time and observed frame interval/FPS.
 The latest 50 recognition results are held in memory until the Server restarts.
 Still captures keep their configured high resolution.
-If a static token is configured, enter it on the dashboard before connecting.
 
 ## Capture an eight-photo set
 

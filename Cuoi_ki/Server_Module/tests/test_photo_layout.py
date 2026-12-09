@@ -12,12 +12,15 @@ class PhotoLayoutTests(unittest.TestCase):
         cls.asset_dir = Path(__file__).parent.parent / "assets" / "photo_effects"
         cls.frames = load_frame_templates(cls.asset_dir)
 
-    def test_asset_manifest_loads_all_four_slot_frames(self):
-        self.assertEqual(
-            set(self.frames),
-            {"classic_strip_4", "pastel_pink_strip_4", "grid_2x2_retro"},
-        )
-        self.assertTrue(all(len(frame.slots) == 4 for frame in self.frames.values()))
+    def test_asset_manifest_loads_supported_slot_counts(self):
+        expected = {
+            "classic_strip_4": 4, "pastel_pink_strip_4": 4, "grid_2x2_retro": 4,
+            "mint_duo_2": 2, "cream_postcard_3": 3, "midnight_grid_4": 4,
+            "sakura_grid_6": 6, "cinema_grid_8": 8,
+        }
+        for frame_id, slot_count in expected.items():
+            with self.subTest(frame_id=frame_id):
+                self.assertEqual(len(self.frames[frame_id].slots), slot_count)
 
     def test_crop_and_frame_render_preserve_photo_slot_dimensions(self):
         source = np.full((80, 120, 3), (15, 80, 220), dtype=np.uint8)

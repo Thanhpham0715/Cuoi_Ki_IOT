@@ -16,6 +16,7 @@ from shared.config import PROJECT_ROOT, cfg
 logger = logging.getLogger(__name__)
 
 _REQUIRED_LANDMARKS = (10, 33, 133, 234, 263, 362, 454)
+_MOUTH_LANDMARKS = (0, 17, 61, 291)
 _VALID_OVERLAY_ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
@@ -40,6 +41,8 @@ class PreparedOverlay:
     image: np.ndarray
     x: int
     y: int
+    key: str = ""
+    has_face: bool = True
 
 
 def _configured_path(value: str) -> Path:
@@ -93,7 +96,7 @@ def load_overlays(asset_dir: Path) -> dict[str, OverlayAsset]:
                 f"Overlay id in {metadata_path} must match its folder name"
             )
         anchor = metadata.get("anchor")
-        if not isinstance(anchor, str) or anchor not in {"eyes", "forehead"}:
+        if not isinstance(anchor, str) or anchor not in {"eyes", "forehead", "mouth"}:
             raise ValueError(f"Unsupported face overlay anchor in {metadata_path}")
         width_ratio = _number(metadata.get("width_ratio"), "width_ratio")
         if not 0 < width_ratio <= 5:
@@ -139,8 +142,9 @@ def face_geometry(
     image_height: int,
     anchor: str,
 ) -> tuple[tuple[float, float], float, float] | None:
-    """Return anchor pixel coordinates, reference width, and eye-line angle."""
-    if len(landmarks) <= max(_REQUIRED_LANDMARKS):
+    """Return the anchor in pixels, reference width, and tilt angle."""
+    required = _MOUTH_LANDMARKS if anchor == "mouth" else _REQUIRED_LANDMARKS
+    if len(landmarks) <= max(required):
         return None
 
     points = [
@@ -150,34 +154,35 @@ def face_geometry(
     if not all(math.isfinite(coord) for point in points for coord in point):
         return None
 
-    left_eye = (
-        (points[33][0] + points[133][0]) / 2,
-        (points[33][1] + points[133][1]) / 2,
-    )
-    right_eye = (
-        (points[362][0] + points[263][0]) / 2,
-        (points[362][1] + points[263][1]) / 2,
-    )
-    if left_eye[0] > right_eye[0]:
-        left_eye, right_eye = right_eye, left_eye
-    angle = math.degrees(
-        math.atan2(right_eye[1] - left_eye[1], right_eye[0] - left_eye[0])
-    )
-
-    if anchor == "eyes":
+    if anchor == "mouth":
+        left, right = sorted((points[61], points[291]))
         anchor_xy = (
-            (left_eye[0] + right_eye[0]) / 2,
-            (left_eye[1] + right_eye[1]) / 2,
+            (points[0][0] + points[17][0]) / 2,
+            (points[0][1] + points[17][1]) / 2,
         )
-        reference_width = math.dist(points[33], points[263])
-    elif anchor == "forehead":
-        anchor_xy = points[10]
-        reference_width = math.dist(points[234], points[454])
+        reference_width = math.dist(left, right)
     else:
-        raise ValueError(f"Unsupported face overlay anchor: {anchor}")
+        eye_a = (
+            (points[33][0] + points[133][0]) / 2,
+            (points[33][1] + points[133][1]) / 2,
+        )
+        eye_b = (
+            (points[362][0] + points[263][0]) / 2,
+            (points[362][1] + points[263][1]) / 2,
+        )
+        left, right = sorted((eye_a, eye_b), key=lambda point: point[0])
+        if anchor == "eyes":
+            anchor_xy = ((left[0] + right[0]) / 2, (left[1] + right[1]) / 2)
+            reference_width = math.dist(points[33], points[263])
+        elif anchor == "forehead":
+            anchor_xy = points[10]
+            reference_width = math.dist(points[234], points[454])
+        else:
+            raise ValueError(f"Unsupported face overlay anchor: {anchor}")
 
     if reference_width < 1:
         return None
+    angle = math.degrees(math.atan2(right[1] - left[1], right[0] - left[0]))
     return anchor_xy, reference_width, angle
 
 
@@ -299,18 +304,12 @@ class FaceOverlayProcessor:
                 "overlay_id": overlay.overlay_id,
                 "name": overlay.name,
                 "anchor": overlay.anchor,
+                "effect_type_id": getattr(self, "type_ids", {}).get(overlay.overlay_id),
             }
             for overlay in self.overlays.values()
         ]
 
-    def prepare(
-        self, image: np.ndarray, overlay_id: str | None
-    ) -> tuple[list[PreparedOverlay], int]:
-        if overlay_id is None:
-            return [], 0
-        overlay = self.overlays.get(overlay_id)
-        if overlay is None:
-            raise ValueError(f"Unknown face overlay: {overlay_id}")
+    def detect_landmarks(self, image: np.ndarray) -> list[list[tuple[float, float]]]:
         landmarker = self._landmarker
         media_pipe = self._media_pipe
         if landmarker is None or media_pipe is None:
@@ -327,12 +326,58 @@ class FaceOverlayProcessor:
         )
         with self._lock:
             result = landmarker.detect(mp_image)
+        return [[(point.x, point.y) for point in face] for face in result.face_landmarks]
 
+    def prepare(
+        self, image: np.ndarray, overlay_id: str | list[str] | None,
+        landmarks: list[list[tuple[float, float]]] | None = None,
+        positions: dict[str, dict] | None = None,
+        allow_manual_placement: bool = False,
+    ) -> tuple[list[PreparedOverlay], int]:
+        if not overlay_id:
+            return [], 0
+        ids = [overlay_id] if isinstance(overlay_id, str) else overlay_id
+        if landmarks is None:
+            landmarks = self.detect_landmarks(image)
         image_height, image_width = image.shape[:2]
         prepared: list[PreparedOverlay] = []
-        detected_count = len(result.face_landmarks)
-        for face_landmarks in result.face_landmarks:
-            points = [(point.x, point.y) for point in face_landmarks]
+        for index, asset_id in enumerate(ids):
+            overlay = self.overlays.get(asset_id)
+            if overlay is None:
+                raise ValueError(f"Unknown face overlay: {asset_id}")
+            layers = self._prepare_asset(overlay, landmarks, image_width, image_height)
+            missing_keys = [key for key in (positions or {})
+                            if key.rpartition(":")[0] == asset_id and not any(layer.key == key for layer in layers)]
+            if not layers and allow_manual_placement and not missing_keys:
+                missing_keys = [f"{asset_id}:0"]
+            if missing_keys:
+                width = max(1, round(min(image_width, image_height) * 0.22))
+                height = max(1, round(width * overlay.image.shape[0] / overlay.image.shape[1]))
+                layer = cv2.resize(overlay.image, (width, height), interpolation=cv2.INTER_AREA)
+                center_x = (index % 4 + 1) * image_width / 5
+                center_y = (index // 4 + 1) * image_height / 4
+                layers.extend(PreparedOverlay(layer, round(center_x - width / 2), round(center_y - height / 2), key,
+                                              has_face=False)
+                              for key in missing_keys)
+            for layer in layers:
+                position = (positions or {}).get(layer.key)
+                if position is not None:
+                    if "dx" in position and layer.has_face:
+                        x = layer.x + round(position["dx"] * image_width)
+                        y = layer.y + round(position["dy"] * image_height)
+                    else:
+                        center = position.get("fallback", position)
+                        height, width = layer.image.shape[:2]
+                        x = round(center["x"] * image_width - width / 2)
+                        y = round(center["y"] * image_height - height / 2)
+                    layer = PreparedOverlay(layer.image, x, y, layer.key, layer.has_face)
+                prepared.append(layer)
+        return prepared, len(landmarks)
+
+    @staticmethod
+    def _prepare_asset(overlay, landmarks, image_width, image_height) -> list[PreparedOverlay]:
+        prepared: list[PreparedOverlay] = []
+        for index, points in enumerate(landmarks):
             geometry = face_geometry(
                 points, image_width, image_height, overlay.anchor
             )
@@ -372,8 +417,8 @@ class FaceOverlayProcessor:
             ) * reference_width
             paste_x = round(anchor_xy[0] + dx - rotated_pivot[0])
             paste_y = round(anchor_xy[1] + dy - rotated_pivot[1])
-            prepared.append(PreparedOverlay(rotated, paste_x, paste_y))
-        return prepared, detected_count
+            prepared.append(PreparedOverlay(rotated, paste_x, paste_y, f"{overlay.overlay_id}:{index}"))
+        return prepared
 
     @staticmethod
     def composite(image: np.ndarray, prepared: list[PreparedOverlay]) -> int:

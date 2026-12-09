@@ -9,16 +9,15 @@
 
 ## 1. Tổng quan dự án
 
-Photobooth hiện được chia thành hai chương trình độc lập:
+Backend Photobooth và client điều khiển thiết bị được triển khai độc lập.
 
-| Thành phần | Thư mục | Vai trò |
+| Thành phần | Vị trí | Vai trò |
 |---|---|---|
-| Raspberry Pi client | `Raspberry_Pi/` | Đọc camera và phần cứng, gửi hình/video lên Server, nhận lệnh chụp/đèn qua MQTT. |
-| Server | `Server_Module/` | Cung cấp API/Admin, nhận luồng camera, chạy AI, điều phối chụp, lưu dữ liệu và tạo ảnh xem trước. |
+| Raspberry Pi client | Triển khai riêng trên Pi | Đọc camera và phần cứng, gửi hình/video lên Server, nhận lệnh chụp/đèn qua MQTT. |
+| Server | `Cuoi_ki/Server_Module/` | Cung cấp API/Admin, nhận luồng camera, chạy AI, điều phối chụp, lưu dữ liệu và tạo ảnh xem trước. |
 
-Hai module có cấu hình, dependency và bản sao package `shared/` riêng. Package
-này chứa schema và MQTT topic dùng để giao tiếp; nếu thay đổi giao thức ở một
-bên thì phải cập nhật bên còn lại tương ứng.
+Package `Cuoi_ki/Server_Module/shared/` chứa schema và MQTT topic phía Server. Khi đổi
+giao thức, phối hợp cập nhật client trên Pi để hai bên tương thích.
 
 ### Các kênh giao tiếp
 
@@ -34,46 +33,12 @@ bên thì phải cập nhật bên còn lại tương ứng.
 
 ## 2. Chức năng đã triển khai
 
-### 2.1. Raspberry Pi
+### 2.1. Tích hợp Raspberry Pi
 
-#### Camera và luồng trực tiếp
-
-- Đọc hình từ camera cấu hình tại `camera.device_index`.
-- Mặc định cấu hình luồng camera **480×360, 12 FPS**, JPEG quality 60; thông số
-  có thể chỉnh trong `Raspberry_Pi/config/config.yaml`.
-- Gửi frame qua WebSocket tới Server; Pi ghi log thời gian xử lý/nhịp frame và
-  FPS đạt được.
-- Ảnh chụp tĩnh sử dụng cấu hình riêng, mặc định **1920×1080**, JPEG quality
-  90; sau khi chụp Pi trở lại cấu hình stream.
-- Có lớp mock hardware để phát triển/test không cần camera thật. Cấu hình demo
-  thực tế đang dùng `camera.mock_hardware: false`.
-
-#### MQTT và trạng thái thiết bị
-
-- Pi phát trạng thái `online` định kỳ và dùng Last Will để báo `offline` nếu
-  mất kết nối bất thường.
-- Pi đăng ký nhận lệnh chụp và lệnh điều khiển LED trên các topic của
-  `device_id`.
-- Pi gửi kết quả lệnh chụp theo `command_id`; Server dùng ID này để ghép trạng
-  thái trả về với yêu cầu tương ứng.
-- Có hỗ trợ telemetry cảm biến ánh sáng nếu cấu hình BH1750; hiện mẫu cấu hình
-  để `camera.light_sensor_address: null`, tức cảm biến chưa được bật.
-
-#### Phần cứng
-
-- Điều khiển LED PWM, mặc định BCM GPIO18.
-- Nút vật lý, mặc định BCM GPIO17; nút phát sự kiện chụp thủ công.
-- Có thể tắt nút bằng cách đặt `camera.button_gpio_pin: null`.
-- LED/nút cần GPIO Zero và backend GPIO phù hợp trên Raspberry Pi OS (ví dụ
-  `lgpio`); mô phỏng phần mềm không xác nhận được dây nối hoặc phần cứng thật.
-
-#### Lưu ảnh khi mất mạng
-
-- Nếu chụp thủ công nhưng không tải được ảnh lên Server, Pi ghi ảnh vào
-  `data/offline_photos/`.
-- Khi kết nối Server trở lại, Pi thử đồng bộ các ảnh đang chờ.
-- Đây là hàng đợi lưu ảnh offline cơ bản; chưa phải một hệ thống đồng bộ có
-  giao diện quản lý, retry policy theo từng lỗi và cảnh báo dung lượng ổ đĩa.
+- Server nhận luồng JPEG qua WebSocket và ảnh chụp qua `POST /api/v1/photos`.
+- Server gửi lệnh chụp và điều khiển LED qua các MQTT topic theo `device_id`.
+  Kết quả chụp được đối chiếu với yêu cầu qua `command_id`.
+- Tùy chọn camera, GPIO và lưu ảnh khi mất mạng thuộc client triển khai trên Pi.
 
 ### 2.2. Server, API và dữ liệu
 
@@ -137,7 +102,7 @@ bên thì phải cập nhật bên còn lại tương ứng.
 #### Chọn khung, ảnh, filter/sticker và xem trước
 
 - Server đọc danh mục khung từ
-  `Server_Module/assets/photo_effects/manifest.json`.
+  `Cuoi_ki/Server_Module/assets/photo_effects/manifest.json`.
 - Hiện có ba khung bốn ô:
   - `classic_strip_4`: dải dọc cổ điển.
   - `pastel_pink_strip_4`: dải dọc hồng pastel.
@@ -163,7 +128,7 @@ bên thì phải cập nhật bên còn lại tương ứng.
   từng overlay để căn chỉnh theo mắt/trán, tỷ lệ, pivot, offset và góc xoay.
 - Hiện asset pack có bốn sticker: kính, vương miện, tai mèo và vòng hào quang.
 - Face model được cấu hình tại
-  `Server_Module/config/config.yaml` (`face_effects.model_path`); overlay nằm
+  `Cuoi_ki/Server_Module/config/config.yaml` (`face_effects.model_path`); overlay nằm
   dưới `assets/photo_effects/face_overlays/`.
 - Frame, manifest và metadata được đọc khi Server khởi động; thay đổi asset
   cần khởi động lại Server.
@@ -182,11 +147,11 @@ bên thì phải cập nhật bên còn lại tương ứng.
 
 ### 2.4. Cấu hình và lưu trữ
 
-- Cấu hình Server tại `Server_Module/config/config.yaml`; cấu hình Pi tại
-  `Raspberry_Pi/config/config.yaml`.
+- Cấu hình Server tại `Cuoi_ki/Server_Module/config/config.yaml`. Cấu hình Pi được quản lý
+  cùng client triển khai trên thiết bị.
 - Broker, IP Server, device ID, camera, GPIO, FPS, độ phân giải, model AI,
   timeout chụp và đường dẫn lưu trữ đều cấu hình được.
-- Server lưu SQLite, ảnh và log dưới `Server_Module/data/` theo mặc định.
+- Server lưu SQLite, ảnh và log dưới `Cuoi_ki/Server_Module/data/` theo mặc định.
 - Khi chạy LAN, Pi cần dùng IP LAN của PC trong cả `server.client_host` và
   `mqtt.broker_host`. Server dùng `127.0.0.1` làm broker host nếu Mosquitto
   chạy trên cùng PC; broker phải cho phép kết nối từ Pi.
@@ -348,17 +313,10 @@ Khởi động MQTT broker trước Server. Admin chạy tại
 `http://127.0.0.1:8000/admin`; máy khác trong cùng LAN dùng
 `http://<IP-PC>:8000/admin`.
 
-### Raspberry Pi
+### Kết nối Raspberry Pi đã triển khai
 
-Từ thư mục `Raspberry_Pi`, cấu hình `server.client_host` và
-`mqtt.broker_host` thành IP LAN của PC rồi cài và chạy:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[pi]"
-python -m pi.main
-```
+Trên client Pi, cấu hình địa chỉ LAN của Server và địa chỉ MQTT broker để thiết
+bị kết nối được với cả hai.
 
 Trên firewall/router cần cho phép Pi tới API/WebSocket (mặc định TCP 8000) và
 MQTT broker (mặc định TCP 1883). Nếu Mosquitto ở một máy khác, Server và Pi
@@ -379,17 +337,14 @@ Test tự động không thay thế kiểm thử camera/GPIO/MQTT trên thiết 
 
 | Nội dung | Vị trí |
 |---|---|
-| Cấu hình Server | `Server_Module/config/config.yaml` |
-| Cấu hình Pi | `Raspberry_Pi/config/config.yaml` |
-| API, WebSocket, điều phối chụp | `Server_Module/server/main.py` |
-| SQLite, session, batch, layout, ảnh | `Server_Module/server/storage.py` |
-| Filter built-in | `Server_Module/server/image_processing.py` |
-| Face Landmarker và ghép sticker | `Server_Module/server/face_overlays.py` |
-| Tải khung, crop và render layout | `Server_Module/server/photo_layout.py` |
-| Admin dashboard | `Server_Module/server/static/admin.html` |
-| MQTT phía Server | `Server_Module/server/iot.py` |
-| Client, MQTT, upload, camera stream phía Pi | `Raspberry_Pi/pi/main.py` |
-| Camera, LED, button, cảm biến phía Pi | `Raspberry_Pi/pi/hardware.py` |
-| Frame, sticker, manifest | `Server_Module/assets/photo_effects/` |
-| Test Server | `Server_Module/tests/` |
+| Cấu hình Server | `Cuoi_ki/Server_Module/config/config.yaml` |
+| API, WebSocket, điều phối chụp | `Cuoi_ki/Server_Module/server/main.py` |
+| SQLite, session, batch, layout, ảnh | `Cuoi_ki/Server_Module/server/storage.py` |
+| Filter built-in | `Cuoi_ki/Server_Module/server/image_processing.py` |
+| Face Landmarker và ghép sticker | `Cuoi_ki/Server_Module/server/face_overlays.py` |
+| Tải khung, crop và render layout | `Cuoi_ki/Server_Module/server/photo_layout.py` |
+| Admin dashboard | `Cuoi_ki/Server_Module/server/static/admin.html` |
+| MQTT phía Server | `Cuoi_ki/Server_Module/server/iot.py` |
+| Frame, sticker, manifest | `Cuoi_ki/Server_Module/assets/photo_effects/` |
+| Test Server | `Cuoi_ki/Server_Module/tests/` |
 

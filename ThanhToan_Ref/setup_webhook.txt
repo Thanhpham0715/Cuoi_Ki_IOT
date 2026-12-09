@@ -1,0 +1,2 @@
+apikey: REPLACE_WITH_YOUR_SEPAY_WEBHOOK_API_KEY
+url: https://YOUR_NGROK_DOMAIN/api/payments/sepay-webhook

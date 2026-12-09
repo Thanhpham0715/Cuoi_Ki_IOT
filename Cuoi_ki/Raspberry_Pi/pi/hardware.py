@@ -75,17 +75,23 @@ class MockHardware:
 class RaspberryPiHardware:
     def __init__(self, button_callback: Callable[[str], None] | None = None) -> None:
         camera = cfg.get("camera", {})
-        self._camera = cv2.VideoCapture(int(camera.get("device_index", 0)))
+        device_path = camera.get("device_path")
+        source = str(device_path) if device_path else int(camera.get("device_index", 0))
+        self._camera = cv2.VideoCapture(source, cv2.CAP_V4L2) if device_path else cv2.VideoCapture(source)
         if not self._camera.isOpened():
             self._camera.release()
             raise RuntimeError(
-                f"Could not open camera index {camera.get('device_index', 0)}"
+                f"Could not open camera {source}"
             )
+        # Keep the live preview close to the current moment when supported by
+        # the camera backend. Some drivers ignore this setting.
+        if not self._camera.set(cv2.CAP_PROP_BUFFERSIZE, 1):
+            logger.info("Camera backend does not support setting the frame buffer size")
         self._camera.set(cv2.CAP_PROP_FRAME_WIDTH, int(camera.get("width", 640)))
         self._camera.set(cv2.CAP_PROP_FRAME_HEIGHT, int(camera.get("height", 480)))
         self._led = None
         self._bus = None
-        self._button = None
+        self._buttons = []
         led_pin = camera.get("led_gpio_pin")
         if led_pin is not None:
             try:
@@ -95,16 +101,37 @@ class RaspberryPiHardware:
                 raise RuntimeError("Install gpiozero to control the LED on Raspberry Pi") from exc
             self._led = PWMLED(int(led_pin))
             logger.info("PWM LED configured on BCM GPIO%s", led_pin)
-        button_pin = camera.get("button_gpio_pin")
-        if button_pin is not None and button_callback is not None:
+        kiosk = cfg.get("kiosk", {})
+        if kiosk.get("enabled", False):
+            pin_actions = kiosk["button_pins"]
+            if set(pin_actions) != {"next", "previous", "select", "back"}:
+                self.close()
+                raise ValueError("Configure all four kiosk button actions")
+        else:
+            pin_actions = {"manual_capture": camera.get("button_gpio_pin")}
+        pins = [int(pin) for pin in pin_actions.values() if pin is not None]
+        if len(set(pins)) != len(pins) or (led_pin is not None and int(led_pin) in pins):
+            self.close()
+            raise ValueError("Button GPIO pins must be distinct from each other and the LED")
+        if pins and button_callback is not None:
             try:
                 from gpiozero import Button
             except ImportError as exc:
                 self.close()
                 raise RuntimeError("Install gpiozero to use the physical button") from exc
-            self._button = Button(int(button_pin), bounce_time=0.1)
-            self._button.when_pressed = lambda: button_callback("manual_capture")
-            logger.info("Physical button configured on BCM GPIO%s", button_pin)
+            def handler(action: str) -> Callable[[], None]:
+                return lambda: button_callback(action)
+
+            try:
+                for action, pin in pin_actions.items():
+                    if pin is not None:
+                        button = Button(int(pin), pull_up=True, bounce_time=0.1)
+                        self._buttons.append(button)
+                        button.when_pressed = handler(action)
+                        logger.info("Button %s configured on BCM GPIO%s", action, pin)
+            except Exception:
+                self.close()
+                raise
 
     def read_frame(self) -> np.ndarray:
         success, frame = self._camera.read()
@@ -161,7 +188,7 @@ class RaspberryPiHardware:
             self._camera.release()
         if self._led is not None:
             self._led.close()
-        if self._button is not None:
-            self._button.close()
+        for button in self._buttons:
+            button.close()
         if self._bus is not None:
             self._bus.close()

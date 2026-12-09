@@ -23,3 +23,6 @@ docx_content.txt
 .idea/
 *.swp
 
+# Local Server runtime data
+/Server_Module/data/
+

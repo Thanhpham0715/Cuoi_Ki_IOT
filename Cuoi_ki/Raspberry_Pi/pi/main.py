@@ -120,6 +120,7 @@ class MqttBridge:
             "device_id": self.device_id,
             "action": action,
             "timestamp": time.time(),
+            "event_id": uuid.uuid4().hex,
         }
         self.client.publish(
             Topics.button(self.device_id),
@@ -238,10 +239,21 @@ class MqttBridge:
             elif message.topic == Topics.capture(self.device_id):
                 command_id = str(payload["command_id"])
                 session_id = str(payload["session_id"])
+                if message.retain:
+                    logger.warning("Ignoring retained capture command %s", command_id)
+                    return
+                expires_at = payload.get("expires_at")
+                if expires_at is not None:
+                    if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+                        raise ValueError("Capture expires_at must be a timestamp")
+                    if time.time() >= expires_at:
+                        logger.warning("Ignoring expired capture command %s", command_id)
+                        return
                 capture_command = {
                     "command_id": command_id,
                     "session_id": session_id,
                     "source": "server",
+                    "expires_at": expires_at,
                 }
                 photo_id = payload.get("photo_id")
                 if photo_id is not None:
@@ -259,6 +271,7 @@ class PiClient:
     def __init__(self) -> None:
         self.settings = cfg.get("server", {})
         self.camera_settings = cfg.get("camera", {})
+        self._last_frame_log_at = 0.0
         self.device_id = cfg.get("mqtt", {}).get("device_id", "pi01")
         self.host = self.settings.get("client_host", "127.0.0.1")
         self.port = int(self.settings.get("http_port", 8000))
@@ -277,8 +290,8 @@ class PiClient:
             self.hardware = MockHardware()
         else:
             logger.info(
-                "Opening Raspberry Pi camera at index %s",
-                self.camera_settings.get("device_index", 0),
+                "Opening Raspberry Pi camera %s",
+                self.camera_settings.get("device_path") or self.camera_settings.get("device_index", 0),
             )
             self.hardware = RaspberryPiHardware(self._on_button)
         self.mqtt = MqttBridge(self.hardware, self.capture_queue)
@@ -420,6 +433,10 @@ class PiClient:
             logger.warning("AI server rejected frame %s: %s", result.get("frame_id"), result["error"])
             return
         frame_interval_ms = frame_interval_ms or 0.0
+        now = time.monotonic()
+        if now - self._last_frame_log_at < 2:
+            return
+        self._last_frame_log_at = now
         achieved_fps = 1000 / frame_interval_ms if frame_interval_ms > 0 else 0.0
         logger.info(
             "frame=%s gesture=%s confidence=%.2f control=%s effect=%s zoom=%.2fx processing_ms=%.1f frame_interval_ms=%.1f achieved_fps=%.1f",
@@ -441,6 +458,9 @@ class PiClient:
             return
         if command["session_id"] != session_id:
             logger.warning("Ignoring capture command for a different session")
+            return
+        if command.get("expires_at") is not None and time.time() >= command["expires_at"]:
+            logger.warning("Ignoring capture command expired in queue: %s", command["command_id"])
             return
         if command["command_id"] in self._processed_command_ids:
             logger.warning("Ignoring duplicate capture command %s", command["command_id"])
@@ -573,7 +593,8 @@ class PiClient:
 
     def _on_button(self, action: str) -> None:
         logger.info("Physical button pressed: %s", action)
-        self.manual_capture.set()
+        if action == "manual_capture":
+            self.manual_capture.set()
         if hasattr(self, "mqtt"):
             self.mqtt.publish_button(action)
 

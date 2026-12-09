@@ -1,0 +1,59 @@
+# Máy Windows chạy Cuoi_ki/Server_Module	192.168.137.1
+# Raspberry Pi (raspberrypi.local)	192.168.137.117
+
+# CHẠY WEB SERVER TRÊN WINDOWS (PowerShell)
+# Bắt đầu tại thư mục gốc của repo. Copy từng cụm lệnh theo thứ tự.
+
+# 1. Tạo môi trường Python 3.12 và cài thư viện (lần đầu)
+cd Cuoi_ki/Server_Module
+conda create --prefix .\.venv python=3.12 pip -y
+conda activate .\.venv
+& .\.venv\python.exe -m pip install -e '.[server]'
+
+# 2. Khởi động các dịch vụ cần dùng
+# MQTT: dùng Windows Service mosquitto. Kiểm tra trạng thái trong PowerShell:
+Get-Service mosquitto
+
+# Nếu service đang Stopped, chạy trong PowerShell Administrator:
+Start-Service mosquitto
+
+# Nếu broker chỉ lắng nghe ở 127.0.0.1, mở config của service bằng quyền Administrator:
+notepad 'C:\Program Files\Mosquitto\mosquitto.conf'
+
+# Thêm các dòng sau vào config (tránh trùng với listener đã có):
+listener 1883 127.0.0.1
+listener 1883 192.168.137.1
+allow_anonymous true
+
+# Sau khi lưu config, chạy trong PowerShell Administrator:
+Restart-Service mosquitto
+
+# Kiểm tra broker đã lắng nghe ở 192.168.137.1:1883:
+Get-NetTCPConnection -State Listen -LocalPort 1883
+
+# Xem bản tin MQTT trong một PowerShell riêng (tùy chọn):
+& 'C:\Program Files\Mosquitto\mosquitto_sub.exe' -h 127.0.0.1 -p 1883 -t 'photobooth/#' -v
+
+# Nếu Windows Firewall chặn Pi, mở PowerShell với quyền Administrator và chạy:
+New-NetFirewallRule -DisplayName 'Photobooth MQTT from Pi' -Direction Inbound -Action Allow -Protocol TCP -LocalAddress 192.168.137.1 -LocalPort 1883 -RemoteAddress 192.168.137.117
+
+# SePay: chạy dịch vụ thanh toán trên cổng 4001 theo ThanhToan_Ref/how_to_run.txt.
+
+# 3. Chạy FastAPI (thực hiện trong thư mục Cuoi_ki/Server_Module)
+# Nếu đang ở thư mục gốc repo, chạy cd Cuoi_ki/Server_Module trước.
+conda activate .\.venv
+$paymentKey = Get-Content ..\..\ThanhToan_Ref\.env | Where-Object { $_ -match '^PHOTOBOOTH_PAYMENT_SERVICE_KEY=' } | Select-Object -First 1
+$env:PHOTOBOOTH_PAYMENT_SERVICE_KEY = ($paymentKey -split '=', 2)[1].Trim()
+# Nếu cần thử /guest?code=0 từ iPhone hoặc máy khác, chạy dòng dưới trước khi mở Server:
+# $env:PHOTOBOOTH_LOCAL_TEST_CODE = '1'
+# Để bật nút Pass thanh toán trong Vận hành phiên, chạy dòng dưới trước khi mở Server:
+# $env:PHOTOBOOTH_TEST_PAYMENT_PASS = '1'
+& .\.venv\python.exe -m server.main
+
+# 4. Mở trình duyệt để kiểm tra
+# Health: http://localhost:8000/health
+# Kiosk:  http://localhost:8000/kiosk?device_id=pi01
+# Admin:  http://localhost:8000/admin
+
+# Tạo tài khoản chủ lần đầu trong thư mục Cuoi_ki/Server_Module:
+& .\.venv\python.exe -m server.studio_api

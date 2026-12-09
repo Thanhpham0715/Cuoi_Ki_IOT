@@ -1,4 +1,4 @@
-"""Frame catalog loading and four-slot photo layout rendering."""
+"""Frame catalog loading and photo layout rendering."""
 
 import json
 import re
@@ -69,8 +69,8 @@ def load_frame_templates(asset_dir: Path) -> dict[str, FrameTemplate]:
             or any(type(value) is not int or value < 1 for value in size)
         ):
             raise ValueError(f"Frame {frame_id} has invalid canvas_size")
-        if not isinstance(raw_slots, list) or len(raw_slots) != 4:
-            raise ValueError(f"Frame {frame_id} must define exactly four photo slots")
+        if not isinstance(raw_slots, list) or not 1 <= len(raw_slots) <= 8:
+            raise ValueError(f"Frame {frame_id} must define between one and eight photo slots")
 
         slots: list[tuple[int, int, int, int]] = []
         for raw_slot in raw_slots:
@@ -115,23 +115,26 @@ def load_frame_templates(asset_dir: Path) -> dict[str, FrameTemplate]:
     return templates
 
 
-def crop_to_slot(image: np.ndarray, width: int, height: int) -> np.ndarray:
-    if image.ndim != 3 or image.shape[2] != 3:
-        raise ValueError("Photo layout input must be a BGR color image")
-    if width < 1 or height < 1:
-        raise ValueError("Photo slot dimensions must be positive")
-
-    source_height, source_width = image.shape[:2]
+def slot_crop_bounds(source_width: int, source_height: int, width: int, height: int) -> tuple[int, int, int, int]:
     target_ratio = width / height
     source_ratio = source_width / source_height
     if source_ratio > target_ratio:
         crop_width = max(1, round(source_height * target_ratio))
         left = (source_width - crop_width) // 2
-        cropped = image[:, left : left + crop_width]
-    else:
-        crop_height = max(1, round(source_width / target_ratio))
-        top = (source_height - crop_height) // 2
-        cropped = image[top : top + crop_height, :]
+        return left, 0, crop_width, source_height
+    crop_height = max(1, round(source_width / target_ratio))
+    top = (source_height - crop_height) // 2
+    return 0, top, source_width, crop_height
+
+
+def crop_to_slot(image: np.ndarray, width: int, height: int) -> np.ndarray:
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError("Photo layout input must be a BGR color image")
+    if width < 1 or height < 1:
+        raise ValueError("Photo slot dimensions must be positive")
+    source_height, source_width = image.shape[:2]
+    left, top, crop_width, crop_height = slot_crop_bounds(source_width, source_height, width, height)
+    cropped = image[top : top + crop_height, left : left + crop_width]
     interpolation = cv2.INTER_AREA if cropped.shape[1] > width else cv2.INTER_CUBIC
     return cv2.resize(cropped, (width, height), interpolation=interpolation)
 
@@ -140,7 +143,7 @@ def render_frame(
     template: FrameTemplate, slot_images: list[np.ndarray]
 ) -> np.ndarray:
     if len(slot_images) != len(template.slots):
-        raise ValueError("The selected frame requires exactly four photos")
+        raise ValueError(f"The selected frame requires exactly {len(template.slots)} photos")
 
     canvas = np.full((template.height, template.width, 3), 255, dtype=np.uint8)
     for image, (x, y, width, height) in zip(slot_images, template.slots):

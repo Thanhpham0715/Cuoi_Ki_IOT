@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photobooth · Quản lý</title>
+<style>
+  :root { font-family: system-ui,sans-serif; color: #172a21; background: #f4f7f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { background: #122f24; color: white; }
+  .bar, main { max-width: 1230px; margin: auto; padding: 1.2rem clamp(1rem,4vw,2.6rem); }
+  .bar,.heading,.filter,.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+  .bar,.heading { justify-content: space-between; }
+  .bar strong { letter-spacing: .14em; font-size: .9rem; color: #a8f1c7; }
+  nav { display: flex; gap: 1rem; flex-wrap: wrap; }
+  nav a { color: inherit; text-underline-offset: .25em; }
+  h1 { margin: 1rem 0 .25rem; font-size: clamp(1.8rem,5vw,3rem); letter-spacing: -.04em; }
+  h2 { margin: 0; font-size: 1.16rem; }
+  p { margin: .35rem 0; color: #52665b; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(175px,1fr)); gap: .85rem; margin: 1.2rem 0; }
+  .box, .panel { background: white; border: 1px solid #e0e9e3; border-radius: 15px; padding: 1rem; }
+  .box strong { display: block; font-size: 1.35rem; margin-top: .3rem; }
+  .panel { margin-bottom: 1rem; }
+  .table { overflow-x: auto; margin-top: .7rem; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  td, th { padding: .75rem .55rem; border-bottom: 1px solid #e7eeea; vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  th { color: #52665b; font-weight: 600; font-size: .85rem; white-space: nowrap; }
+  time { white-space: nowrap; }
+  code { font-size: .86rem; }
+  button,input { font: inherit; border: 1px solid #c9d7ce; border-radius: 9px; padding: .5rem .8rem; color: inherit; background: white; }
+  input { width: 8rem; }
+  button { cursor: pointer; white-space: nowrap; }
+  button.primary { color: white; background: #176244; border-color: #176244; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .badge { display: inline-block; font-size: .85rem; border-radius: 99px; padding: .25rem .6rem; background: #ecf2ee; }
+  .good { background: #ddf5e6; color: #175238; }
+  .waiting { background: #fff2ce; color: #694a08; }
+  .bad { background: #fde6e1; color: #8a2d25; }
+  #notice { margin: .75rem 0; min-height: 1.4em; }
+  #notice.bad { padding: .5rem; border-radius: 8px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <strong>PHOTOBOOTH</strong>
+  <nav aria-label="Điều hướng"><a aria-current="page" href="/admin">Quản lý</a>
+  <a id="debugLink" href="/admin/debug">Kỹ thuật &amp; debug</a>
+  <a id="kioskLink" href="/kiosk">Mở kiosk ↗</a></nav>
+</div></header>
+<main>
+  <div class="heading">
+    <div><h1>Quản lý Photobooth</h1><p>Theo dõi phiên chụp và trạng thái thanh toán.</p></div>
+    <form class="filter" id="deviceForm"><label for="device">Thiết bị</label><input id="device" required maxlength="100">
+      <button type="submit">Làm mới</button></form>
+  </div>
+  <div class="cards">
+    <div class="box"><p>Camera Pi</p><strong id="camera">Đang kiểm tra</strong></div>
+    <div class="box"><p>MQTT</p><strong id="mqtt">Đang kiểm tra</strong></div>
+    <div class="box"><p id="pendingLabel">Chờ thanh toán</p><strong id="pending">—</strong></div>
+    <div class="box"><p>Phiên đang chạy</p><strong id="active">—</strong></div>
+  </div>
+  <p id="cameraHint"></p>
+  <p id="notice" role="status"></p>
+  <section class="panel">
+    <h2>Thiết bị IoT</h2>
+    <div class="table"><table>
+      <thead><tr><th>Thiết bị</th><th>MQTT / Pi</th><th>Camera</th><th>Heartbeat cuối</th><th>Phiên bản Pi</th><th>LED</th></tr></thead>
+      <tbody id="devices"><tr><td colspan="6">Đang tải…</td></tr></tbody>
+    </table></div>
+  </section>
+  <section id="demoPayments" class="panel" hidden>
+    <h2>Thanh toán demo chờ duyệt</h2>
+    <div class="table"><table>
+      <thead><tr><th>Phiên</th><th>Gói chụp</th><th>Số tiền</th><th>Thao tác</th></tr></thead>
+      <tbody id="payments"><tr><td colspan="4">Đang tải…</td></tr></tbody>
+    </table></div>
+  </section>
+  <section class="panel">
+    <h2>Phiên chụp gần đây</h2>
+    <div class="table"><table>
+      <thead><tr><th>Phiên</th><th>Thời gian</th><th>Trạng thái</th><th>Thanh toán</th><th>Thao tác</th></tr></thead>
+      <tbody id="bookings"><tr><td colspan="5">Đang tải…</td></tr></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+  const el = id => document.getElementById(id);
+  const labels = { created: "Đã tạo", payment_pending: "Chờ thanh toán", paid_pending_admin: "Chờ duyệt",
+    ready_to_capture: "Sẵn sàng chụp", capturing: "Đang chụp", capture_review: "Xem lại ảnh",
+    editing: "Thiết kế photobook", rendering: "Đang ghép ảnh", completed: "Hoàn tất", payment_rejected: "Đã từ chối",
+    cancelled: "Đã huỷ", expired: "Hết hạn", capture_failed: "Lỗi chụp", render_failed: "Lỗi ghép ảnh" };
+  const canCancel = ["created", "payment_pending", "paid_pending_admin", "ready_to_capture",
+    "capturing", "capture_review", "editing", "rendering", "render_failed", "capture_failed"];
+  let device = new URLSearchParams(location.search).get("device_id") || "pi01";
+  let busy = false, requestId = 0, dataKey = "";
+  el("device").value = device;
+
+  function make(tag, value, className) {
+    const node = document.createElement(tag);
+    if (value !== undefined) node.textContent = value;
+    if (className) node.className = className;
+    return node;
+  }
+  function row(values) {
+    const tr = make("tr");
+    for (const value of values) {
+      const td = make("td");
+      if (value instanceof Node) td.append(value);
+      else td.textContent = value;
+      tr.append(td);
+    }
+    return tr;
+  }
+  function empty(columns, message) {
+    const tr = row([message]);
+    tr.firstChild.colSpan = columns;
+    return tr;
+  }
+  function button(text, action, primary = false) {
+    const node = make("button", text, primary ? "primary" : "");
+    node.disabled = busy;
+    node.onclick = action;
+    return node;
+  }
+  function shortId(booking) {
+    const id = make("code", booking.booking_id.slice(0, 8));
+    id.title = booking.booking_id;
+    return id;
+  }
+  function amount(value) {
+    return new Intl.NumberFormat("vi-VN", { style: "currency", currency: value.currency }).format(value.amount);
+  }
+  function badge(status) {
+    const color = ["completed", "ready_to_capture"].includes(status) ? " good"
+      : ["paid_pending_admin", "capturing", "editing"].includes(status) ? " waiting"
+      : ["capture_failed", "render_failed", "payment_rejected"].includes(status) ? " bad" : "";
+    return make("span", labels[status] || status, "badge" + color);
+  }
+  async function api(path, method = "GET", body) {
+    const response = await fetch(path, { method, cache: "no-store",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "HTTP " + response.status);
+    return data;
+  }
+  function notice(message, failed = false) {
+    el("notice").textContent = message;
+    el("notice").className = failed ? "bad" : "";
+  }
+  async function mutate(path, message, body) {
+    if (busy) return;
+    busy = true;
+    document.querySelectorAll("tbody button").forEach(node => node.disabled = true);
+    try {
+      const result = await api(path, "POST", body);
+      notice(typeof message === "function" ? message(result) : message);
+    } catch (error) {
+      notice(error.message, true);
+    } finally {
+      busy = false;
+      dataKey = "";
+      await refresh();
+    }
+  }
+  function decide(payment, decision) {
+    let reason;
+    if (decision === "reject") {
+      reason = window.prompt("Nhập lý do từ chối (có thể để trống):");
+      if (reason === null) return;
+    }
+    const path = "/api/v1/admin/payments/" + encodeURIComponent(payment.payment_id) + "/" + decision;
+    void mutate(path, decision === "confirm" ? "Đã duyệt thanh toán. Kiosk có thể bắt đầu chụp." : "Đã từ chối thanh toán.",
+      { reason: reason || null });
+  }
+  function render(data) {
+    const demo = data.payment_mode === "simulated";
+    const pending = data.bookings.filter(booking => demo ? booking.status === "paid_pending_admin" && booking.payment_status === "pending_admin"
+      : booking.status === "payment_pending" && booking.payment_status === "pending");
+    el("demoPayments").hidden = !demo || pending.length === 0;
+    el("pendingLabel").textContent = demo && pending.length ? "Chờ duyệt demo cũ" : "Chờ thanh toán";
+    const active = data.bookings.find(booking => booking.booking_id === data.active_booking_id);
+    el("camera").textContent = data.capture_ready ? "Sẵn sàng" : "Chưa sẵn sàng";
+    el("mqtt").textContent = data.mqtt_connected ? "Đã kết nối" : "Mất kết nối";
+    el("pending").textContent = pending.length;
+    const progress = active?.status === "capturing" && data.capture ? " · " + data.capture.done + "/" + data.capture.total : "";
+    el("active").textContent = (active ? labels[active.status] : "Không có") + progress;
+    el("cameraHint").textContent = data.capture_ready ? "" : data.capture_message;
+    const key = JSON.stringify([data.bookings, data.capture_ready, busy, demo, data.payment_test_enabled]);
+    if (key === dataKey) return;
+    dataKey = key;
+    el("payments").replaceChildren(...(demo && pending.length ? pending.map(booking => {
+      const actions = make("div", undefined, "actions");
+      actions.append(button("Duyệt", () => decide(booking, "confirm"), true),
+        button("Từ chối", () => decide(booking, "reject")));
+      return row([shortId(booking), booking.package_name, amount(booking), actions]);
+    }) : [empty(4, "Không có yêu cầu đang chờ.")]));
+    el("bookings").replaceChildren(...(data.bookings.length ? data.bookings.map(booking => {
+      const actions = make("div", undefined, "actions");
+      const id = encodeURIComponent(booking.booking_id);
+      if (data.payment_test_enabled && ["created", "payment_pending", "paid_pending_admin"].includes(booking.status)) {
+        actions.append(button("Pass thanh toán (test)", () => mutate(
+          "/api/v1/admin/bookings/" + id + "/pass-payment-test", result => result.photo_count
+            ? `Phiên đã sẵn sàng chụp thử ${result.photo_count} ảnh.` : "Phiên đã sẵn sàng chụp thử."
+        ), true));
+      }
+      if (booking.status === "ready_to_capture" && data.capture_ready) {
+        actions.append(button("Bắt đầu chụp", () => mutate("/api/v1/admin/bookings/" + id + "/capture", "Đã yêu cầu Pi bắt đầu chụp."), true));
+      }
+      if (booking.status === "render_failed") {
+        actions.append(button("Tạo lại photobook", () => mutate(
+          "/api/v1/admin/bookings/" + id + "/retry-render", "Đã tạo lại photobook."
+        ), true));
+      }
+      if (booking.capture_error) {
+        const detail = make("span", booking.capture_error);
+        detail.style.color = "#8a2d25";
+        actions.append(detail);
+      }
+      if (canCancel.includes(booking.status)) actions.append(button("Huỷ phiên", () => {
+        if (window.confirm("Huỷ phiên " + booking.booking_id.slice(0, 8) + "?")) {
+          void mutate("/api/v1/admin/bookings/" + id + "/cancel", "Đã huỷ phiên.");
+        }
+      }));
+      const paymentLabels = { confirmed: "Đã thanh toán", pending_admin: "Chờ duyệt demo", rejected: "Đã đóng",
+        pending: "Chờ thanh toán", paid_late: "Nhận tiền sau khi phiên đóng" };
+      const payment = [booking.payment_test_passed ? "Pass thanh toán (test)" : "",
+        booking.payment_status ? amount(booking) + " · " + (paymentLabels[booking.payment_status] || booking.payment_status) + (booking.sepay_order_code ? " · " + booking.sepay_order_code : "") : ""].filter(Boolean).join(" · ") || "—";
+      return row([shortId(booking), make("time", new Date(booking.created_at * 1000).toLocaleString("vi-VN")),
+        badge(booking.status), payment, actions]);
+    }) : [empty(5, "Chưa có phiên nào cho thiết bị này.")]));
+  }
+  async function refresh() {
+    const id = ++requestId;
+    const query = new URLSearchParams({ device_id: device });
+    el("kioskLink").href = "/kiosk?" + query;
+    el("debugLink").href = "/admin/debug?" + query;
+    try {
+      const [data, inventory] = await Promise.all([
+        api("/api/v1/admin/operations?" + query), api("/api/v1/admin/devices")
+      ]);
+      if (id === requestId) {
+        render(data);
+        el("devices").replaceChildren(...(inventory.devices.length ? inventory.devices.map(item => row([
+          item.device_id,
+          item.online ? "Đang kết nối" : (inventory.mqtt_connected ? "Mất heartbeat" : "Broker mất kết nối"),
+          item.camera_recent ? "Có hình ảnh" : "Chưa có hình mới",
+          item.updated_at ? new Date(item.updated_at * 1000).toLocaleString("vi-VN") : "—",
+          item.version || "—",
+          item.led_brightness == null ? "—" : item.led_brightness + "%",
+        ])) : [empty(6, "Chưa nhận trạng thái thiết bị. Kiểm tra Pi và MQTT.")]));
+      }
+    } catch (error) {
+      if (id === requestId) notice(error.message, true);
+    }
+  }
+  el("deviceForm").onsubmit = event => {
+    event.preventDefault();
+    if (busy) return;
+    device = el("device").value.trim() || "pi01";
+    history.replaceState(null, "", "/admin/operations?" + new URLSearchParams({ device_id: device }));
+    dataKey = "";
+    notice("");
+    void refresh();
+  };
+  async function poll() {
+    if (!busy) await refresh();
+    setTimeout(poll, 1800);
+  }
+  void poll();
+</script>
+</body>
+</html>

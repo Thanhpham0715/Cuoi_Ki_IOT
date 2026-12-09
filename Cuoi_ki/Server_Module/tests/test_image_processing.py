@@ -31,7 +31,7 @@ class ImageProcessingTests(unittest.TestCase):
         zoomed = process_image(jpeg.tobytes(), "original", zoom_factor=2)
         decoded = cv2.imdecode(np.frombuffer(zoomed, dtype=np.uint8), cv2.IMREAD_COLOR)
 
-        self.assertGreater(float(decoded[16, 16].mean()), float(decoded[2, 2].mean()))
+        self.assertGreater(float(decoded[2, 2].mean()), 180)
         with self.assertRaises(ValueError):
             process_image(jpeg.tobytes(), "original", zoom_factor=3)
 

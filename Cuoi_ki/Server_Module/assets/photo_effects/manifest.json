@@ -35,7 +35,13 @@
       "id": "pixel",
       "name": "Pixel 8-bit",
       "type": "builtin"
-    }
+    },
+    {"id": "cool_blue", "name": "Xanh lạnh", "type": "builtin"},
+    {"id": "rose_glow", "name": "Hồng phấn", "type": "builtin"},
+    {"id": "film_matte", "name": "Phim lì", "type": "builtin"},
+    {"id": "golden_hour", "name": "Nắng vàng", "type": "builtin"},
+    {"id": "color_pop", "name": "Màu rực", "type": "builtin"},
+    {"id": "noir", "name": "Đen trắng Noir", "type": "builtin"}
   ],
   "face_overlays": [
     {
@@ -61,7 +67,15 @@
       "name": "Vòng hào quang",
       "overlay": "face_overlays/halo/overlay.png",
       "metadata": "face_overlays/halo/metadata.json"
-    }
+    },
+    {"id":"twemoji_bow","name":"Nơ hồng","overlay":"face_overlays/twemoji_bow/overlay.png","metadata":"face_overlays/twemoji_bow/metadata.json"},
+    {"id":"twemoji_cap","name":"Mũ lưỡi trai","overlay":"face_overlays/twemoji_cap/overlay.png","metadata":"face_overlays/twemoji_cap/metadata.json"},
+    {"id":"twemoji_graduation","name":"Mũ tốt nghiệp","overlay":"face_overlays/twemoji_graduation/overlay.png","metadata":"face_overlays/twemoji_graduation/metadata.json"},
+    {"id":"twemoji_tiara","name":"Vương miện công chúa","overlay":"face_overlays/twemoji_tiara/overlay.png","metadata":"face_overlays/twemoji_tiara/metadata.json"},
+    {"id":"mouth_moustache","name":"Ria mép","overlay":"face_overlays/mouth_moustache/overlay.png","metadata":"face_overlays/mouth_moustache/metadata.json"},
+    {"id":"mouth_vampire_fangs","name":"Răng nanh ma cà rồng","overlay":"face_overlays/mouth_vampire_fangs/overlay.png","metadata":"face_overlays/mouth_vampire_fangs/metadata.json"},
+    {"id":"mouth_cartoon_lips","name":"Môi hoạt hình","overlay":"face_overlays/mouth_cartoon_lips/overlay.png","metadata":"face_overlays/mouth_cartoon_lips/metadata.json"},
+    {"id":"mouth_lollipop","name":"Kẹo mút","overlay":"face_overlays/mouth_lollipop/overlay.png","metadata":"face_overlays/mouth_lollipop/metadata.json"}
   ],
   "frames": [
     {
@@ -186,6 +200,41 @@
         135,
         135
       ]
+    },
+    {
+      "id": "mint_duo_2",
+      "name": "Bạc hà đôi · 2 ảnh",
+      "file": "frames/mint_duo_2.png",
+      "canvas_size": [1200,1000],
+      "slots": [[72,145,504,690],[624,145,504,690]]
+    },
+    {
+      "id": "cream_postcard_3",
+      "name": "Bưu thiếp kem · 3 ảnh",
+      "file": "frames/cream_postcard_3.png",
+      "canvas_size": [1200,1500],
+      "slots": [[76,152,1048,655],[76,867,502,425],[622,867,502,425]]
+    },
+    {
+      "id": "midnight_grid_4",
+      "name": "Studio đêm · 4 ảnh",
+      "file": "frames/midnight_grid_4.png",
+      "canvas_size": [1200,1500],
+      "slots": [[70,150,510,522],[620,150,510,522],[70,718,510,522],[620,718,510,522]]
+    },
+    {
+      "id": "sakura_grid_6",
+      "name": "Hoa anh đào · 6 ảnh",
+      "file": "frames/sakura_grid_6.png",
+      "canvas_size": [1200,1660],
+      "slots": [[68,140,514,412],[618,140,514,412],[68,586,514,412],[618,586,514,412],[68,1032,514,412],[618,1032,514,412]]
+    },
+    {
+      "id": "cinema_grid_8",
+      "name": "Cuộn phim · 8 ảnh",
+      "file": "frames/cinema_grid_8.png",
+      "canvas_size": [1200,1800],
+      "slots": [[104,147,482,342],[614,147,482,342],[104,517,482,342],[614,517,482,342],[104,887,482,342],[614,887,482,342],[104,1257,482,342],[614,1257,482,342]]
     }
   ]
 }

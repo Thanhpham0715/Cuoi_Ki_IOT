@@ -1,0 +1,24 @@
+1. Liên kết ngân hàng trên SePay
+#
+
+2. Tạo ThanhToan_Ref/.env
+if (-not (Test-Path -LiteralPath 'ThanhToan_Ref/.env')) {
+    Copy-Item -LiteralPath 'ThanhToan_Ref/.env.example' -Destination 'ThanhToan_Ref/.env'
+}
+
+
+3. Cài môi trường riêng cho payment (PowerShell, từ thư mục gốc repo)
+python -m venv ThanhToan_Ref/.venv
+& .\ThanhToan_Ref\.venv\Scripts\python.exe -m pip install -r .\ThanhToan_Ref\req.txt
+
+4. Chạy dịch vụ và khai báo webhook
+& .\ThanhToan_Ref\.venv\Scripts\python.exe -m uvicorn thanh_toan:app --app-dir ThanhToan_Ref --host 127.0.0.1 --port 4001
+
+Trước khi chạy ngrok, tạo file cấu hình cục bộ từ mẫu rồi thay API key và domain:
+Copy-Item ThanhToan_Ref/ngrok-webhook.example.yml ThanhToan_Ref/ngrok-webhook.yml
+
+Trong terminal khác:
+ngrok http 4001 --traffic-policy-file ThanhToan_Ref/ngrok-webhook.yml
+
+Nếu PowerShell chưa tìm thấy ngrok trong PATH, dùng lệnh sau thay cho lệnh ngrok ở trên:
+& "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Ngrok.Ngrok_Microsoft.Winget.Source_8wekyb3d8bbwe\ngrok.exe" http 4001 --traffic-policy-file ThanhToan_Ref/ngrok-webhook.yml

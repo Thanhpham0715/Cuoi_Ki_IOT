@@ -22,16 +22,18 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             LEDRequest(brightness=101)
 
-    def test_photo_layout_requires_four_slots(self):
-        PhotoLayoutSelection(
-            frame_id="classic_strip_4",
-            slots=[{"photo_id": str(index)} for index in range(4)],
-        )
-        with self.assertRaises(ValidationError):
+    def test_photo_layout_accepts_one_to_eight_slots(self):
+        for count in (1, 4, 8):
             PhotoLayoutSelection(
-                frame_id="classic_strip_4",
-                slots=[{"photo_id": "only-one"}],
+                frame_id="template",
+                slots=[{"photo_id": str(index)} for index in range(count)],
             )
+        for count in (0, 9):
+            with self.assertRaises(ValidationError):
+                PhotoLayoutSelection(
+                    frame_id="template",
+                    slots=[{"photo_id": str(index)} for index in range(count)],
+                )
 
 
 if __name__ == "__main__":

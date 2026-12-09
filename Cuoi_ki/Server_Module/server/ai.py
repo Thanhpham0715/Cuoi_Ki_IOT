@@ -29,12 +29,15 @@ class FrameAnalyzer:
         self._recognizer = None
         self._media_pipe = None
         self._last_timestamp_ms = 0
+        self.unavailable_reason: str | None = None
         if not model_path:
+            self.unavailable_reason = "Chưa cấu hình gesture.model_path."
             logger.warning("Gesture recognition model path is not configured")
             return
 
         path = _configured_path(str(model_path))
         if not path.is_file():
+            self.unavailable_reason = "Không tìm thấy model gesture_recognizer.task."
             logger.warning("Gesture recognition model not found: %s", path)
             return
         try:
@@ -57,6 +60,7 @@ class FrameAnalyzer:
             self._media_pipe = mp
             logger.info("Loaded gesture recognition model from %s", path)
         except (ImportError, OSError, RuntimeError, ValueError):
+            self.unavailable_reason = "Không nạp được MediaPipe hoặc model cử chỉ. Kiểm tra môi trường Python trên Server."
             logger.exception("Could not load gesture recognition model at %s", path)
 
     @property

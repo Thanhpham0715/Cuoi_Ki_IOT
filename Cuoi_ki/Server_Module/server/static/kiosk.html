@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Photobooth · Kiosk</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0a1513; color: #edf8f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
+  header, footer { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 1rem 4vw; }
+  header { border-bottom: 1px solid #29433b; }
+  header strong { letter-spacing: .16em; color: #9ff3ba; }
+  main { display: grid; place-items: center; padding: 1.2rem 4vw; text-align: center; }
+  article { width: min(100%, 1050px); }
+  h1 { font-size: clamp(2rem, 5vw, 4rem); margin: 0 0 .5rem; line-height: 1.05; }
+  p { font-size: clamp(1rem, 2vw, 1.35rem); color: #bfd4c9; }
+  img { display: block; max-width: 100%; max-height: 62vh; object-fit: contain; margin: 1rem auto; border-radius: 16px; }
+  #visual { width: auto; height: 56vh; max-width: min(90vw, 1000px); background: #14261f; }
+  .visuals { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1rem; }
+  .visuals img { margin: .6rem 0; }
+  #guestQr { width: min(245px, 58vw, 38vh); height: auto; border: 10px solid white; image-rendering: pixelated; }
+  [hidden] { display: none !important; }
+  #previewNote { margin: .6rem 0; }
+  #options { display: flex; justify-content: center; flex-wrap: wrap; gap: .65rem; margin-top: .7rem; }
+  #options.choices { justify-content: flex-start; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; padding: .35rem; scroll-snap-type: x proximity; }
+  #options.choices button { min-width: 115px; scroll-snap-align: center; }
+  #options.choices button img { width: 95px; height: 72px; object-fit: cover; margin: 0 auto .3rem; border-radius: 7px; }
+  #options.choices button span { display: block; }
+  button { font: inherit; color: inherit; padding: .65rem 1.15rem; border: 1px solid #416155; border-radius: 12px; background: #152923; cursor: pointer; }
+  button[aria-current="true"] { color: #0a2518; background: #a4fac1; border-color: #a4fac1; font-weight: 750; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  footer { justify-content: center; flex-wrap: wrap; border-top: 1px solid #29433b; }
+  #error { color: #ffb4ac; min-height: 1.4em; }
+  @media (max-height: 650px) { img { max-height: 38vh; } h1 { font-size: 2rem; } header, footer { padding-block: .65rem; } }
+</style>
+<style>
+  body.lcd { height: 100dvh; min-height: 0; overflow: hidden; grid-template-rows: 32px minmax(0, 1fr) 56px; }
+  .lcd header { padding: 0 10px; font-size: 12px; gap: 6px; }
+  .lcd header button { padding: 3px 7px; }
+  .lcd main { display: block; overflow: auto; padding: 5px 8px; }
+  .lcd h1 { font-size: 22px; margin: 2px 0 4px; }
+  .lcd p, .lcd #previewNote { font-size: 13px; margin: 3px 0; }
+  .lcd .visuals { gap: 7px; }
+  .lcd #visual { height: min(44vh, 140px); max-width: 100%; }
+  .lcd #guestQr { width: min(42vh, 140px); border-width: 6px; }
+  .lcd #options { margin-top: 3px; gap: 4px; }
+  .lcd #options button { min-height: 36px; padding: 4px 7px; font-size: 13px; }
+  .lcd #options.choices button img { display: none; }
+  .lcd #options.choices button { min-width: 65px; }
+  .lcd #error:empty { display: none; }
+  .lcd footer { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; padding: 4px 7px; }
+  .lcd footer button { height: 46px; padding: 0 3px; font-size: 14px; }
+  #standby { position: fixed; inset: 0; z-index: 10; width: 100%; border: 0; border-radius: 0; background: #050b09; color: #b4d7c6; font-size: 20px; }
+</style>
+</head>
+<body>
+<header><strong>PHOTOBOOTH</strong><span id="connection">Đang kết nối…</span><button id="fullscreen">Toàn màn hình</button></header>
+<main>
+  <article>
+    <h1 id="title">Đang kết nối…</h1>
+    <p id="message"></p>
+    <div class="visuals"><img id="visual" hidden alt=""><img id="guestQr" hidden alt=""></div>
+    <p id="previewNote" hidden></p>
+    <div id="options" aria-label="Lựa chọn"></div>
+    <p id="error" role="status"></p>
+  </article>
+</main>
+<footer aria-label="Điều khiển kiosk">
+  <button data-action="previous">← Lùi</button>
+  <button data-action="next">→ Tiến</button>
+  <button data-action="select">OK · Chọn</button>
+  <button data-action="back">Esc · Quay lại</button>
+</footer>
+<button id="standby" hidden>Chạm để mở Photobooth</button>
+<script>
+  const el = id => document.getElementById(id);
+  const queryParams = new URLSearchParams(location.search);
+  const lcd = queryParams.get("display") === "lcd";
+  document.body.classList.toggle("lcd", lcd);
+  if (lcd) {
+    const labels = { previous: "← Lùi", next: "Tiến →", select: "Chọn", back: "Quay lại" };
+    document.querySelectorAll("footer [data-action]").forEach(button => {
+      button.textContent = labels[button.dataset.action];
+    });
+  }
+  const device = queryParams.get("device_id") || "pi01";
+  const base = "/api/v1/kiosk/devices/" + encodeURIComponent(device);
+  const storageKey = "photobooth.kiosk." + device;
+  const effectNames = { original: "Ảnh gốc", gray: "Đen trắng", sepia: "Nâu cổ điển",
+    warm: "Tông ấm", negative: "Âm bản", cartoon: "Hoạt hình", pixel: "Pixel" };
+  const titles = { created: "Quét QR để chọn gói", paid_pending_admin: "Đã gửi yêu cầu chụp",
+    payment_pending: "Chờ thanh toán", ready_to_capture: "Sẵn sàng chụp",
+    capturing: "Tạo dáng nào!", capture_review: "Xem lại bộ ảnh", editing: "Thiết kế photobook",
+    rendering: "Đang tạo photobook", render_failed: "Chưa tạo được photobook" };
+  let watching = sessionStorage.getItem(storageKey);
+  let state, qr, cursor, draft, preview, refreshRequest, catalog, selectedPackage;
+  let screen = "menu", focus = 0, slotIndex = 0;
+  let busy = false;
+  let awakeUntil = 0;
+  el("standby").onclick = () => {
+    awakeUntil = Date.now() + 20000;
+    render();
+  };
+  const bookingUrl = id => base + "/guest-bookings/" + encodeURIComponent(id);
+  const captureUrl = suffix => "/api/v1/sessions/" + encodeURIComponent(state.booking.session_id) + suffix;
+  const item = (label, run, image) => ({ label, run, image });
+  const money = value => new Intl.NumberFormat("vi-VN", { style: "currency", currency: value.currency }).format(value.amount);
+
+  async function call(path, method = "GET", body) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), method === "GET" ? 6000 : 45000);
+    try {
+      const response = await fetch(path, {
+        method, cache: "no-store", signal: controller.signal,
+        headers: body ? { "Content-Type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "HTTP " + response.status);
+      return data;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function watch(id) {
+    watching = id;
+    sessionStorage.setItem(storageKey, id);
+  }
+
+  function go(screenName) {
+    screen = screenName;
+    focus = 0;
+  }
+
+  function draftFor(frame) {
+    if (!frame || state.photos.length < frame.slots.length) return;
+    const selected = [];
+    for (let index = 0; index < frame.slots.length; index++) {
+      const prior = draft?.slots[index];
+      const photo = state.photos.find(p => p.photo_id === prior?.photo_id && !selected.some(s => s.photo_id === p.photo_id))
+        || state.photos.find(p => !selected.some(s => s.photo_id === p.photo_id));
+      selected.push({ photo_id: photo.photo_id, effect_id: prior?.effect_id || photo.style?.effect_id || state.default_effect_id || "original",
+        face_overlay_ids: prior?.face_overlay_ids ?? photo.style?.face_overlay_ids ?? (state.default_overlay_id ? [state.default_overlay_id] : []),
+        sticker_positions: prior?.sticker_positions ?? photo.style?.sticker_positions ?? {} });
+    }
+    return { frame_id: frame.frame_id, slots: selected };
+  }
+
+  function ensureDraft() {
+    if (draft) return;
+    draft = state.photo_layout
+      ? { frame_id: state.photo_layout.frame_id, slots: state.photo_layout.slots.map(slot => ({
+          photo_id: slot.photo_id, effect_id: slot.effect_id, face_overlay_ids: slot.face_overlay_ids?.length
+            ? slot.face_overlay_ids : (slot.face_overlay_id ? [slot.face_overlay_id] : []),
+          sticker_positions: slot.sticker_positions || {},
+        })) }
+      : draftFor(state.frame_templates.find(frame => frame.slots.length <= state.photos.length));
+  }
+
+  function usePhoto(photoId) {
+    const current = draft.slots[slotIndex];
+    const other = draft.slots.findIndex(slot => slot.photo_id === photoId);
+    if (other !== -1 && other !== slotIndex) {
+      draft.slots[slotIndex] = draft.slots[other];
+      draft.slots[other] = current;
+    } else {
+      const style = state.photos.find(photo => photo.photo_id === photoId)?.style;
+      draft.slots[slotIndex] = { photo_id: photoId, effect_id: style?.effect_id || "original",
+        face_overlay_ids: style?.face_overlay_ids || [], sticker_positions: style?.sticker_positions || {} };
+    }
+    go("slots");
+  }
+
+  function photoUrl(photo, effect = photo?.style?.effect_id || "original", overlays = photo?.style?.face_overlay_ids || [],
+    positions = photo?.style?.sticker_positions || {}) {
+    if (!photo) return "";
+    const query = new URLSearchParams({ effect_id: effect });
+    for (const id of overlays) query.append("overlay_ids", id);
+    if (Object.keys(positions).length) query.set("positions", JSON.stringify(positions));
+    return base + "/photos/" + encodeURIComponent(photo.photo_id) + "/preview?" + query;
+  }
+
+  function frameUrl(frame) {
+    return "/api/v1/photo-frames/" + encodeURIComponent(frame.frame_id);
+  }
+
+  function qrOption(id) {
+    return item("Lấy mã QR mới", async () => { qr = await call(bookingUrl(id) + "/qr", "POST"); });
+  }
+
+  function options() {
+    if (!state) return [];
+    const booking = state.booking;
+    if (!booking) {
+      const menu = [];
+      if (state.result && !state.result.claimed) menu.push(qrOption(state.result.booking_id));
+      menu.push(item("Tạo phiên mới", async () => {
+        qr = await call(base + "/guest-bookings", "POST");
+        watch(qr.booking_id);
+      }));
+      return menu;
+    }
+    const url = bookingUrl(booking.booking_id);
+    if (screen === "payment_confirm" && selectedPackage) return [
+      item(selectedPackage.provider === "simulated" ? "Xác nhận gói" : "Thanh toán",
+        () => call(url + "/payment-intent", "POST", { package_id: selectedPackage.id, package_revision: selectedPackage.revision })),
+      item("Chọn gói khác", () => go("menu")),
+    ];
+    if (screen === "review") return state.photos.map(photo =>
+      item("Ảnh " + photo.sequence_number, () => { go("menu"); }, photoUrl(photo)));
+    if (screen === "frames") return state.frame_templates
+      .filter(frame => frame.slots.length <= state.photos.length)
+      .map(frame => item(frame.name + " · " + frame.slots.length + " ô",
+        () => { draft = draftFor(frame); go("editor"); }, frameUrl(frame)));
+    if (screen === "slots") return [
+      ...draft.slots.map((slot, index) => item("Ô " + (index + 1), () => { slotIndex = index; go("slot"); },
+        photoUrl(state.photos.find(photo => photo.photo_id === slot.photo_id), slot.effect_id, slot.face_overlay_ids, slot.sticker_positions))),
+      item("Xong", () => go("editor")),
+    ];
+    if (screen === "slot") return [
+      item("Đổi ảnh", () => go("photos")), item("Filter", () => go("effects")),
+      ...(state.face_overlays.length ? [item("Sticker", () => go("overlays"))] : []),
+    ];
+    if (screen === "photos") return state.photos.map(photo =>
+      item("Ảnh " + photo.sequence_number, () => usePhoto(photo.photo_id), photoUrl(photo)));
+    if (screen === "effects") return state.effects.map(effect => item(
+      effectNames[effect.effect_id] || effect.name,
+      () => { draft.slots[slotIndex].effect_id = effect.effect_id; go("slot"); },
+      photoUrl(state.photos.find(photo => photo.photo_id === draft.slots[slotIndex].photo_id), effect.effect_id),
+    ));
+    if (screen === "overlays") {
+      const slot = draft.slots[slotIndex];
+      return [
+        item("Bỏ tất cả sticker", () => { slot.face_overlay_ids = []; }),
+        ...state.face_overlays.map(overlay => item((slot.face_overlay_ids.includes(overlay.overlay_id) ? "✓ " : "") + overlay.name, () => {
+          if (slot.face_overlay_ids.includes(overlay.overlay_id)) {
+            slot.face_overlay_ids = slot.face_overlay_ids.filter(id => id !== overlay.overlay_id);
+          } else if (slot.face_overlay_ids.length < 12) slot.face_overlay_ids.push(overlay.overlay_id);
+        })),
+        item("Xong", () => go("slot")),
+      ];
+    }
+    if (screen === "live_overlays") return [
+      item("Không dùng phụ kiện", () => call(base + "/face-overlay", "PUT", { overlay_id: null })),
+      ...state.face_overlays.map(overlay => item(overlay.name,
+        () => call(base + "/face-overlay", "PUT", { overlay_id: overlay.overlay_id }))),
+      item("Xong", () => go("menu")),
+    ];
+    if (screen === "preview") return [
+      item("Hoàn tất photobook", () => call(url + "/render", "POST", draft)),
+      item("Sửa thiết kế", () => go("editor")),
+    ];
+    if (screen === "editor") return [
+      item("Đổi khung", () => go("frames")),
+      item("Chọn ảnh / hiệu ứng từng ô", () => go("slots")),
+      item("Xem trước photobook", async () => {
+        const response = await call(url + "/photo-layout/preview", "POST", draft);
+        preview = response.image;
+        go("preview");
+      }),
+    ];
+    const menu = [];
+    switch (booking.status) {
+      case "created":
+        menu.push(...state.payment_packages.filter(pack => pack.provider === "simulated" || pack.amount > 0).map(pack => item(
+          pack.name + " · " + (pack.provider === "simulated" ? "Không thu tiền" : money(pack)),
+          () => { selectedPackage = pack; go("payment_confirm"); },
+        )));
+        break;
+      case "payment_pending":
+        if (["payos", "sepay"].includes(state.payment?.provider) && !state.payment.qr_image) {
+          menu.push(item("Thử lấy lại QR thanh toán", () => call(url + "/payment-intent", "POST", { package_id: state.payment.package_id })));
+        }
+        break;
+      case "ready_to_capture":
+        if (state.capture_ready) menu.push(item("Bắt đầu chụp", () => call(url + "/capture-sequence", "POST")));
+        if (state.capture_ready && state.face_overlays.length) menu.push(item("Phụ kiện trực tiếp", () => go("live_overlays")));
+        break;
+      case "capture_review":
+        menu.push(item("Dùng bộ ảnh này", () => call(url + "/capture-review/continue", "POST")));
+        if (state.photos.length) menu.unshift(item("Xem ảnh", () => go("review")));
+        break;
+      case "editing":
+        menu.push(item("Thiết kế trên kiosk", () => { ensureDraft(); if (draft) go("editor"); }));
+        break;
+      case "render_failed":
+        menu.push(item("Thử tạo lại photobook", () => call(url + "/render", "POST")));
+        break;
+    }
+    if (!booking.qr_redeemed) menu.push(qrOption(booking.booking_id));
+    return menu;
+  }
+
+  function visual(element, src, alt) {
+    element.hidden = !src;
+    element.alt = alt || "";
+    if (!src) element.removeAttribute("src");
+    else if (element.getAttribute("src") !== src) element.src = src;
+  }
+
+  function gestureFeedback(gesture) {
+    const names = { Open_Palm: "Bàn tay mở", Thumb_Up: "Ngón cái", Victory: "Hai ngón tay", Pointing_Up: "Ngón trỏ", Closed_Fist: "Nắm tay" };
+    const name = names[gesture?.detected];
+    return name ? "Đang nhận: " + name : "Đưa bàn tay vào vùng camera, giữ rõ cử chỉ.";
+  }
+
+  function render() {
+    if (!state) return;
+    const booking = state.booking;
+    const batch = state.capture_sequence;
+    el("standby").hidden = !lcd || state.presence_active !== false || Boolean(booking || state.result || busy)
+      || Date.now() < awakeUntil;
+    const menu = options();
+    focus = Math.min(focus, Math.max(0, menu.length - 1));
+    let title = titles[booking?.status] || "Quét QR để chọn gói";
+    let message = booking ? state.capture_message : "Chọn Tạo phiên mới để hiện mã QR.";
+    let image = menu[focus]?.image;
+    let note = "";
+    if (!booking && state.result) {
+      title = "Photobook đã hoàn tất";
+      const seconds = Math.max(0, Math.ceil(state.result.expires_at - Date.now() / 1000));
+      message = (state.result.claimed ? "Tải ZIP trên điện thoại đã nhận phiên." : "Quét QR để nhận ảnh và tải ZIP.") + " Còn " + seconds + " giây.";
+      image = bookingUrl(state.result.booking_id) + "/final";
+    } else if (!booking && state.last_status) {
+      const ended = { completed: "Ảnh đã hết hạn", payment_rejected: "Thanh toán bị từ chối",
+        capture_failed: "Chụp ảnh thất bại", cancelled: "Phiên đã huỷ", expired: "Phiên đã hết hạn" };
+      title = ended[state.last_status] || title;
+      message = state.last_capture_error || "Chọn Tạo phiên mới để hiện mã QR.";
+    } else if (booking?.status === "created") {
+      message = "Mở Camera trên điện thoại và quét mã QR để xem các gói chụp.";
+      if (screen === "payment_confirm" && selectedPackage) {
+        message = selectedPackage.name + " · " + (selectedPackage.provider === "simulated" ? "Không thu tiền" : money(selectedPackage));
+        note = selectedPackage.description || "";
+      }
+    } else if (booking?.status === "payment_pending" && ["payos", "sepay"].includes(state.payment?.provider)) {
+      title = "Thanh toán · " + money(state.payment);
+      message = state.payment.qr_image ? "Quét QR thanh toán bên trái. Phiên tự mở khi nhận đủ tiền." : "Đang chờ mã QR thanh toán.";
+      image = state.payment.qr_image;
+      if (state.payment.order_code && state.payment.provider === "sepay") note = "Nội dung: " + state.payment.order_code;
+    } else if (booking?.status === "paid_pending_admin") {
+      message = (state.payment?.package_name || "Gói chụp") + " · Không thu tiền.";
+    } else if (booking?.status === "ready_to_capture" && state.capture_ready) {
+      message = "Canh vị trí trên màn hình rồi nhấn Bắt đầu chụp.";
+      const gesture = state.gesture;
+      note = gesture?.available
+        ? (gesture.active ? "👍 Chụp · ✌ Filter tiếp · ☝ Filter trước" : "Giơ bàn tay mở để bật cử chỉ.")
+        : (gesture?.reason || "Cử chỉ AI chưa sẵn sàng.");
+      if (gesture?.active) note += " · " + (effectNames[state.default_effect_id] || state.default_effect_id);
+      if (gesture?.active && gesture.action) note += " · " + gesture.action;
+      if (gesture?.available) note += " · " + gestureFeedback(gesture);
+    } else if (booking?.status === "capturing") {
+      const completed = (batch?.shots || []).filter(shot => shot.status === "completed").length;
+      const remaining = batch?.status === "countdown" ? Math.max(0,
+        Math.ceil((batch.next_shot_at || 0) - Date.now() / 1000)) : 0;
+      title = remaining ? String(remaining) : "Đang chụp…";
+      message = completed + " / " + (batch?.target_count || 8) + " ảnh đã chụp";
+    } else if (booking?.status === "capture_review") {
+      message = "✌ Ảnh tiếp · ☝ Ảnh trước · 👍 Dùng bộ ảnh. Giữ cử chỉ, sau đó thả tay.";
+      note = state.gesture?.available ? gestureFeedback(state.gesture) : (state.gesture?.reason || "Cử chỉ AI chưa sẵn sàng.");
+      if (lcd && screen === "review") note = (focus + 1) + "/" + state.photos.length + " · " + note;
+    } else if (booking?.status === "editing") {
+      message = "Chọn khung, ảnh và hiệu ứng trên kiosk hoặc điện thoại.";
+      if (screen === "preview") image = preview;
+      if (screen === "editor") {
+        const frame = state.frame_templates.find(frame => frame.frame_id === draft.frame_id);
+        note = (frame?.name || "") + " · " + draft.slots.length + " ô ảnh";
+      } else if (screen === "slot") {
+        const slot = draft.slots[slotIndex];
+        const photo = state.photos.find(photo => photo.photo_id === slot.photo_id);
+        image = photoUrl(photo, slot.effect_id, slot.face_overlay_ids, slot.sticker_positions);
+        note = "Ô " + (slotIndex + 1) + " · Ảnh " + photo?.sequence_number + " · "
+          + (effectNames[slot.effect_id] || slot.effect_id);
+        if (slot.face_overlay_ids.length) note += " · " + slot.face_overlay_ids.length + " sticker";
+      }
+    } else if (booking?.status === "rendering") {
+      message = "Đang ghép photobook.";
+    }
+    if (screen !== "menu" && menu[focus]?.image) note ||= menu[focus].label;
+    el("title").textContent = title;
+    el("message").textContent = message;
+    el("previewNote").textContent = note;
+    el("previewNote").hidden = !note;
+    if (!cameraActive()) visual(el("visual"), image, title);
+
+    const claim = booking && !booking.qr_redeemed && booking.status !== "capturing" && screen === "menu"
+      ? booking.booking_id : state.result && !state.result.claimed ? state.result.booking_id : null;
+    const qrSrc = claim && qr?.booking_id === claim && qr.qr_expires_at > Date.now() / 1000 ? qr.qr_image : "";
+    visual(el("guestQr"), qrSrc, "QR nhận phiên trên điện thoại");
+    const container = el("options");
+    const choices = ["review", "photos", "slots", "frames", "effects"].includes(screen);
+    container.classList.toggle("choices", choices);
+    const key = JSON.stringify([screen, menu.map(option => [option.label, option.image]), focus]);
+    if (container.dataset.key !== key) {
+      container.dataset.key = key;
+      container.replaceChildren(...menu.map((option, index) => {
+        const button = document.createElement("button");
+        if (choices && option.image) {
+          const thumbnail = document.createElement("img");
+          thumbnail.src = option.image;
+          thumbnail.alt = "";
+          thumbnail.loading = "lazy";
+          button.append(thumbnail);
+        }
+        const label = document.createElement("span");
+        label.textContent = option.label;
+        button.append(label);
+        button.setAttribute("aria-current", String(index === focus));
+        button.onclick = () => { focus = index; void handle("select"); };
+        return button;
+      }));
+      if (choices) container.children[focus]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  const parents = { payment_confirm: "menu", live_overlays: "menu", frames: "editor", slots: "editor", slot: "slots", photos: "slot",
+    effects: "slot", overlays: "slot", preview: "editor", editor: "menu", review: "menu" };
+
+  async function handle(action) {
+    if (!state || busy) return false;
+    if (action.startsWith("review_") && (state.booking?.status !== "capture_review" || screen !== "review")) return false;
+    if (action === "review_next") action = "next";
+    if (action === "review_previous") action = "previous";
+    if (action === "review_confirm" && state.booking?.status === "capture_review" && screen === "review") {
+      go("menu");
+      const useIndex = options().findIndex(option => option.label === "Dùng bộ ảnh này");
+      if (useIndex >= 0) focus = useIndex;
+      action = "select";
+    }
+    if (action === "back") go(parents[screen] || "menu");
+    if (action === "next" || action === "previous") {
+      const count = options().length;
+      const step = action === "next" ? 1 : -1;
+      if (count) focus = (focus + step + count) % count;
+    }
+    if (action === "select") {
+      const selection = options()[focus];
+      if (!selection) return false;
+      busy = true;
+      el("error").textContent = "";
+      try {
+        await selection.run();
+        await sync();
+      } catch (error) {
+        el("error").textContent = error.message;
+      } finally {
+        busy = false;
+      }
+      render();
+      return true;
+    }
+    render();
+    return false;
+  }
+
+  async function sync() {
+    if (refreshRequest) await refreshRequest.catch(() => {});
+    const query = new URLSearchParams();
+    query.set("catalog", String(!catalog));
+    if (catalog) query.set("catalog_scope", state?.catalog_scope || "");
+    if (watching) query.set("watching", watching);
+    const request = call(base + "/state?" + query);
+    refreshRequest = request;
+    try {
+      const next = await request;
+      if (!catalog || next.catalog_scope !== state?.catalog_scope) {
+        catalog = { effects: next.effects, frame_templates: next.frame_templates, face_overlays: next.face_overlays };
+      }
+      Object.assign(next, catalog);
+      const changed = next.booking?.booking_id !== state?.booking?.booking_id
+        || next.booking?.status !== state?.booking?.status;
+      if (changed) {
+        go("menu"); draft = undefined; preview = undefined; selectedPackage = undefined;
+        visual(el("visual"));
+      }
+      state = next;
+      if (changed && next.booking?.status === "capture_review" && next.photos.length) go("review");
+      if (next.booking && watching !== next.booking.booking_id) watch(next.booking.booking_id);
+      if (next.booking?.qr_redeemed || next.result?.claimed || (!next.booking && !next.result)) qr = undefined;
+      el("connection").textContent = "Kiosk " + device + (next.capture_ready ? " · Camera sẵn sàng" : " · Chờ camera");
+      render();
+    } catch (error) {
+      state = undefined;
+      el("standby").hidden = true;
+      visual(el("visual"));
+      visual(el("guestQr"));
+      el("connection").textContent = "Mất kết nối Server";
+      el("error").textContent = error.message;
+    } finally {
+      if (refreshRequest === request) refreshRequest = undefined;
+    }
+  }
+
+  async function poll() {
+    if (!busy && !document.hidden) await sync();
+    setTimeout(poll, cameraActive() ? 750 : 1500);
+  }
+
+  async function pollInputs() {
+    if (!busy && state && !document.hidden) {
+      try {
+        const params = new URLSearchParams(cursor ? { after: cursor } : {});
+        params.set("wait", "2");
+        const inputs = await call(base + "/inputs?" + params);
+        cursor = inputs.cursor;
+        for (const action of inputs.actions) if (await handle(action)) break;
+      } catch {
+        // The state request handles connection feedback.
+      }
+    }
+    setTimeout(pollInputs, 150);
+  }
+
+  function cameraActive() {
+    return state?.capture_ready && ["ready_to_capture", "capturing"].includes(state.booking?.status);
+  }
+
+  async function pollCamera() {
+    const started = performance.now();
+    let failed = false;
+    if (cameraActive() && !document.hidden) {
+      const bookingId = state.booking.booking_id;
+      const effect = state.default_effect_id || "original";
+      const overlay = state.default_overlay_id;
+      const image = new Image();
+      const url = base + "/camera?" + new URLSearchParams({ effect_id: effect, t: Date.now() });
+      try {
+        image.src = url;
+        await image.decode();
+        if (cameraActive() && state.booking.booking_id === bookingId && state.default_effect_id === effect && state.default_overlay_id === overlay) {
+          image.id = "visual";
+          image.alt = "Camera trực tiếp";
+          el("visual").replaceWith(image);
+        }
+      } catch { failed = true; }
+    }
+    // One request at a time: aim for the Pi's default 8 FPS without queuing
+    // frames when network, decoding, or live effects take longer.
+    const interval = lcd || state?.default_overlay_id ? 250 : 125;
+    const delay = cameraActive() && !document.hidden && !failed
+      ? Math.max(0, interval - (performance.now() - started)) : 500;
+    setTimeout(pollCamera, delay);
+  }
+
+  document.querySelectorAll("[data-action]").forEach(button => {
+    button.onclick = () => handle(button.dataset.action);
+  });
+  window.addEventListener("keydown", event => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    const action = { ArrowLeft: "previous", ArrowRight: "next", Enter: "select",
+      Escape: "back", Backspace: "back" }[event.key];
+    if (!action || (event.key === "Enter" && document.activeElement?.tagName === "BUTTON")) return;
+    event.preventDefault();
+    void handle(action);
+  });
+  el("fullscreen").onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {
+      el("error").textContent = "Dùng chế độ toàn màn hình của trình duyệt.";
+    });
+  };
+  void poll();
+  if (queryParams.get("gpio") !== "0") void pollInputs();
+  void pollCamera();
+</script>
+</body>
+</html>

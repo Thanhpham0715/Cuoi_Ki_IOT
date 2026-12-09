@@ -6,7 +6,7 @@
 [project]
 name = "photobooth-server"
 version = "0.2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.13"
 dependencies = [
     "numpy>=1.26,<2",
     "pydantic>=2.6,<3",
@@ -20,6 +20,7 @@ server = [
     "paho-mqtt>=2.1,<3",
     "opencv-python-headless>=4.8,<5",
     "mediapipe>=0.10.18,<0.11",
+    "Pillow>=10,<13",
 ]
 
 [tool.setuptools.packages.find]

@@ -5,14 +5,14 @@
 
 server:
   host: "0.0.0.0"
-  client_host: "10.228.70.213"
+  client_host: "192.168.1.100"
   http_port: 8000
   ws_path: "/ws/frames"
   max_frame_bytes: 10485760
   static_token: ""            # Set PHOTOBOOTH_STATIC_TOKEN for non-local networks
 
 mqtt:
-  broker_host: "10.228.70.213"
+  broker_host: "192.168.1.100"
   broker_port: 1883
   device_id: "pi01"
   username: ""
@@ -28,16 +28,26 @@ mqtt:
 camera:
   width: 480
   height: 360
-  jpeg_quality: 60
-  target_fps: 12
+  jpeg_quality: 55
+  target_fps: 8
   device_index: 0
+  device_path: null  # Optional stable Linux path under /dev/v4l/by-id/
   photo_width: 1920
   photo_height: 1080
   photo_jpeg_quality: 90
   mock_hardware: false
-  led_gpio_pin: 18
+  led_gpio_pin: 27
   button_gpio_pin: 17  # Wire the button between BCM GPIO17 and GND
   light_sensor_address: null
+
+# Enable to replace the legacy capture button with kiosk navigation.
+kiosk:
+  enabled: false
+  button_pins: # BCM numbering. Wire each button between its GPIO and GND.
+    next: 22
+    previous: 5  # Example only; wire and verify before enabling kiosk buttons
+    select: 17
+    back: 23
 
 light_control:
   enabled: false
@@ -46,6 +56,15 @@ light_control:
   hysteresis: 30
   min_cmd_interval_sec: 2.0
   default_brightness: 50
+
+kiosk_presence:
+  enabled: true
+  source: gpio       # Switch to arduino after the USB presence test
+  serial_port: "/dev/ttyACM0"
+  trigger_gpio: 5  # BCM5, physical pin 29
+  echo_gpio: 26    # BCM26, physical pin 37, via the existing divider
+  near_cm: 20
+  off_after_sec: 20
 
 effects:
   default_effect_id: "original"

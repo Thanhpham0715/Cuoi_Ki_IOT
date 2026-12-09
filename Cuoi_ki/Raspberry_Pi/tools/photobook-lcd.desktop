@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Photobook
+Comment=Mở kiosk Photobook trên màn hình cảm ứng
+Exec=/home/pi/iot/open_photobook_lcd.sh
+TryExec=/home/pi/iot/open_photobook_lcd.sh
+Path=/home/pi/iot
+Icon=camera-photo
+Terminal=false
+Categories=Graphics;Photography;

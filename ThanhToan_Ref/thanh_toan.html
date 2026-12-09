@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thanh toán Photobooth</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #172a24; background: #edf4ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(900px, calc(100% - 32px)); margin: 56px auto; }
+    h1 { margin: 0 0 24px; font-size: clamp(1.8rem, 5vw, 2.8rem); letter-spacing: -.04em; }
+    h2 { margin: 0 0 20px; font-size: 1.2rem; }
+    .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+    section { padding: 24px; border: 1px solid #cddbd1; border-radius: 18px; background: #fff; }
+    form, label { display: grid; gap: 8px; }
+    form { gap: 16px; }
+    label { font-weight: 650; }
+    input, button { border: 1px solid #a5baab; border-radius: 10px; padding: 11px 12px; font: inherit; }
+    input { width: 100%; color: inherit; }
+    button { cursor: pointer; color: #fff; background: #205a42; border-color: #205a42; font-weight: 650; }
+    button:disabled { opacity: .6; cursor: wait; }
+    button.secondary { background: #fff; color: #205a42; width: 100%; }
+    .muted { color: #4b6357; line-height: 1.5; }
+    .status { display: inline-block; padding: 6px 10px; border-radius: 999px; background: #fff1c7; color: #634500; font-weight: 650; }
+    .status.paid { background: #d8f3e3; color: #145732; }
+    dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+    dd { margin: 0; font-weight: 650; text-align: right; }
+    figure { margin: 16px 0; }
+    img { display: block; width: min(100%, 310px); height: auto; margin: auto; }
+    figcaption { margin-top: 10px; font-size: .9rem; text-align: center; }
+    .error { color: #922f28; }
+    .error:empty { display: none; }
+    @media (max-width: 650px) { main { margin-top: 24px; } .panels { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Thanh toán Photobooth</h1>
+    <div class="panels">
+      <section aria-labelledby="create-title">
+        <h2 id="create-title">Tạo đơn</h2>
+        <form id="create-form">
+          <label>Mã booth <input name="booth_id" value="pi01" maxlength="80" required></label>
+          <label>Tên gói <input name="package_name" value="Gói Photobooth" maxlength="100" required></label>
+          <label>Số tiền (VND) <input name="amount" type="number" value="10000" min="1" max="999999999" step="1" required></label>
+          <button id="create-button">Tạo mã QR</button>
+        </form>
+        <p class="error" id="create-error" role="alert"></p>
+      </section>
+
+      <section aria-labelledby="payment-title">
+        <h2 id="payment-title">Thông tin chuyển khoản</h2>
+        <p id="empty" class="muted">Mã QR và trạng thái thanh toán sẽ hiện ở đây sau khi bạn tạo đơn.</p>
+        <div id="payment" hidden>
+          <span class="status" id="status" role="status"></span>
+          <dl>
+            <dt>Nội dung chuyển khoản</dt><dd id="order-code"></dd>
+            <dt>Số tiền</dt><dd id="amount"></dd>
+            <dt id="recipient-label" hidden>Người nhận</dt><dd id="recipient" hidden></dd>
+            <dt id="bank-label" hidden>Ngân hàng và số tài khoản</dt><dd id="bank-account" hidden></dd>
+          </dl>
+          <figure id="qr-figure">
+            <img id="qr" alt="Mã VietQR để thanh toán đơn Photobooth">
+            <figcaption class="muted">Quét bằng app ngân hàng. Đối chiếu người nhận, số tiền và nội dung trước khi xác nhận.</figcaption>
+            <p class="error" id="qr-error" role="alert"></p>
+          </figure>
+          <button class="secondary" id="refresh-button" type="button">Kiểm tra trạng thái</button>
+          <p class="error" id="status-error" role="alert"></p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const api = 'http://127.0.0.1:4001';
+    const byId = (id) => document.getElementById(id);
+    const form = byId('create-form');
+    const refreshButton = byId('refresh-button');
+    const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+    const orderStorageKey = 'photobooth-payment-order';
+    let activeOrder = null;
+    let timer;
+    let checking = false;
+
+    async function request(path, options) {
+      let response;
+      try {
+        response = await fetch(api + path, { ...options, signal: AbortSignal.timeout(8000) });
+      } catch {
+        throw new Error('Không kết nối được tới backend ở 127.0.0.1:4001. Hãy kiểm tra server rồi thử lại.');
+      }
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(typeof error.detail === 'string' ? error.detail : `Yêu cầu thất bại (HTTP ${response.status}).`);
+      }
+      return response.json();
+    }
+
+    function showStatus(status) {
+      const paid = status === 'PAID';
+      byId('status').textContent = paid ? 'Đã thanh toán' : status === 'PENDING' ? 'Đang chờ thanh toán' : status;
+      byId('status').classList.toggle('paid', paid);
+      byId('qr-figure').hidden = paid;
+      refreshButton.hidden = paid;
+      if (paid) clearTimeout(timer);
+    }
+
+    function scheduleCheck() {
+      clearTimeout(timer);
+      timer = setTimeout(checkStatus, 3000);
+    }
+
+    function displayOrder(order) {
+      activeOrder = order.order_code;
+      byId('order-code').textContent = order.order_code;
+      byId('amount').textContent = currency.format(order.amount);
+      const hasBankDetails = Boolean(order.account_name && order.bank_id && order.account_no);
+      byId('recipient').textContent = hasBankDetails ? order.account_name : '';
+      byId('bank-account').textContent = hasBankDetails ? `${order.bank_id} · ${order.account_no}` : '';
+      for (const id of ['recipient-label', 'recipient', 'bank-label', 'bank-account']) {
+        byId(id).hidden = !hasBankDetails;
+      }
+      byId('qr-error').textContent = '';
+      byId('qr').src = order.qr_url;
+      byId('status-error').textContent = '';
+      byId('empty').hidden = true;
+      byId('payment').hidden = false;
+      showStatus(order.status);
+    }
+
+    function saveOrder(order) {
+      try {
+        sessionStorage.setItem(orderStorageKey, JSON.stringify(order));
+      } catch {
+        // The current page can still display the order if storage is unavailable.
+      }
+    }
+
+    function readSavedOrder() {
+      try {
+        return JSON.parse(sessionStorage.getItem(orderStorageKey));
+      } catch {
+        return null;
+      }
+    }
+
+    async function checkStatus() {
+      if (!activeOrder) return;
+      if (checking) {
+        scheduleCheck();
+        return;
+      }
+      clearTimeout(timer);
+      const order = activeOrder;
+      checking = true;
+      refreshButton.disabled = true;
+      try {
+        const result = await request(`/api/payments/status/${encodeURIComponent(order)}`);
+        if (order !== activeOrder) return;
+        byId('status-error').textContent = '';
+        showStatus(result.status);
+        if (result.status === 'PENDING') scheduleCheck();
+      } catch (error) {
+        if (order !== activeOrder) return;
+        byId('status-error').textContent = error.message;
+        scheduleCheck();
+      } finally {
+        checking = false;
+        refreshButton.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const payload = {
+        booth_id: fields.get('booth_id').trim(),
+        package_name: fields.get('package_name').trim(),
+        amount: Number(fields.get('amount')),
+      };
+      if (!payload.booth_id || !payload.package_name) {
+        byId('create-error').textContent = 'Nhập mã booth và tên gói.';
+        return;
+      }
+      byId('create-error').textContent = '';
+      const button = byId('create-button');
+      button.disabled = true;
+      try {
+        const order = await request('/api/payments/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        saveOrder(order);
+        displayOrder(order);
+        if (order.status === 'PENDING') scheduleCheck();
+      } catch (error) {
+        byId('create-error').textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    refreshButton.addEventListener('click', checkStatus);
+    byId('qr').addEventListener('error', () => {
+      byId('qr-error').textContent = 'Không tải được mã VietQR. Hãy kiểm tra kết nối mạng và cấu hình ngân hàng.';
+    });
+    const savedOrder = readSavedOrder();
+    if (savedOrder?.order_code && savedOrder.qr_url) {
+      displayOrder(savedOrder);
+      checkStatus();
+    }
+  </script>
+</body>
+</html>

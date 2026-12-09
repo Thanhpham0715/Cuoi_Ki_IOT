@@ -1,5 +1,25 @@
 # Photo effect assets
 
+The `twemoji_hat` and `twemoji_glasses` overlays use artwork from
+[Twemoji](https://github.com/jdecked/twemoji), graphics by Twitter, Inc. and
+other contributors, licensed under CC BY 4.0. The original images are
+[top hat](https://github.com/jdecked/twemoji/blob/main/assets/72x72/1f3a9.png)
+and [sunglasses](https://github.com/jdecked/twemoji/blob/main/assets/72x72/1f576.png).
+The license is in `TWEMOJI-LICENSE.txt`; the accompanying metadata controls
+placement on the face.
+
+Four additional Twemoji graphics use the same attribution and license:
+[ribbon](https://github.com/jdecked/twemoji/blob/main/assets/72x72/1f380.png),
+[billed cap](https://github.com/jdecked/twemoji/blob/main/assets/72x72/1f9e2.png),
+[graduation cap](https://github.com/jdecked/twemoji/blob/main/assets/72x72/1f393.png),
+and [crown](https://github.com/jdecked/twemoji/blob/main/assets/72x72/1f451.png).
+The PNGs are unchanged. Placement, scale, and rotation are configured separately.
+
+The original project frames `mint_duo_2`, `cream_postcard_3`,
+`midnight_grid_4`, `sakura_grid_6` and `cinema_grid_8` have 2, 3, 4, 6 and 8
+photo slots respectively. New color curves are implemented in
+`server/image_processing.py` and need no additional model.
+
 For a captured photo set, the Server applies each slot's selected color filter
 and face overlay to a rendered copy of the high-resolution original. The raw
 originals remain unchanged and the live camera preview is not modified. Overlay
@@ -14,9 +34,8 @@ or changing them.
 - `face_overlays/<overlay_id>/`: one folder per face sticker. Put a transparent
   RGBA PNG named `overlay.png` and a `metadata.json` in each folder.
 - `frames/`: PNG photo-frame templates. The root `manifest.json` lists each
-  template's canvas dimensions, four photo-slot rectangles, and reserved QR
-  rectangle. Admin lets users choose a template, place four selected originals
-  into its slots, and preview the transparent frame composited over them.
+  template's canvas dimensions and photo-slot rectangles. A customer chooses
+  as many photos as the selected template has slots.
 
 The supplied `manifest.json` also lists the built-in color filters and face
 overlays. Filter entries reference filters already implemented by the Server;

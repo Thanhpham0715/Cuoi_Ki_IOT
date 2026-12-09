@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 
-EFFECTS = {
+BUILTIN_EFFECTS = {
     "original": "Original",
     "gray": "Grayscale",
     "sepia": "Sepia",
@@ -12,7 +12,33 @@ EFFECTS = {
     "negative": "Negative",
     "cartoon": "Cartoon",
     "pixel": "Pixel",
+    "cool_blue": "Xanh lạnh",
+    "rose_glow": "Hồng phấn",
+    "film_matte": "Phim lì",
+    "golden_hour": "Nắng vàng",
+    "color_pop": "Màu rực",
+    "noir": "Đen trắng Noir",
 }
+EFFECTS = dict(BUILTIN_EFFECTS)
+EFFECT_PROCESSORS: dict[str, str] = {}
+
+# Endpoints in BGR order. Precompute 8-bit curves once for live preview and export.
+_CURVE_PROFILES = {
+    "cool_blue": ((10, 3, 0), (255, 249, 237), 0.91),
+    "rose_glow": ((17, 6, 18), (253, 240, 255), 0.85),
+    "film_matte": ((24, 22, 20), (223, 236, 244), 0.94),
+    "golden_hour": ((0, 10, 22), (219, 246, 255), 0.86),
+    "color_pop": ((-25, -25, -25), (280, 280, 280), 1.00),
+    "noir": ((-20, -20, -20), (270, 270, 270), 1.17),
+}
+
+
+def _color_curve(shadows, highlights, gamma: float) -> np.ndarray:
+    levels = np.linspace(0, 1, 256, dtype=np.float32)[:, None] ** gamma
+    return np.clip(np.array(shadows) + levels * (np.array(highlights) - shadows), 0, 255).astype(np.uint8)[None, :, :]
+
+
+_CURVES = {name: _color_curve(*profile) for name, profile in _CURVE_PROFILES.items()}
 
 
 def list_effects() -> list[dict[str, str]]:
@@ -56,6 +82,11 @@ def apply_zoom(image: np.ndarray, zoom_factor: float = 1.0) -> np.ndarray:
 def apply_effect(image: np.ndarray, effect_id: str) -> np.ndarray:
     if effect_id not in EFFECTS:
         raise ValueError(f"Unknown image effect: {effect_id}")
+    effect_id = EFFECT_PROCESSORS.get(effect_id, effect_id)
+    if effect_id in _CURVES:
+        if effect_id == "noir":
+            image = cv2.cvtColor(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+        return cv2.LUT(image, _CURVES[effect_id])
     if effect_id == "gray":
         image = cv2.cvtColor(
             cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR

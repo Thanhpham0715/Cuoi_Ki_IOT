@@ -105,8 +105,12 @@ class LEDStatus(BaseModel):
 
 class ButtonEvent(BaseModel):
     device_id: str = Field(min_length=1)
-    action: Literal["start_session", "manual_capture", "cancel_countdown"]
+    action: Literal[
+        "start_session", "manual_capture", "cancel_countdown",
+        "next", "previous", "select", "back",
+    ]
     timestamp: float = Field(gt=0)
+    event_id: str | None = Field(default=None, max_length=100)
 
 
 class SessionCreate(BaseModel):
